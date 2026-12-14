@@ -322,12 +322,22 @@ function vHome(){
   <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
   <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>`;
 }
+function partial(c,n){
+  const evs=Object.values(S.evals).filter(e=>e.course===c.id&&keyDone(e));
+  const gs=evs.filter(e=>e.results[n]).map(e=>grade(score(e,e.results[n].ans),e.nq,e.exig));
+  return {done:gs.length,total:evs.length,avg:gs.length?Math.round(gs.reduce((a,b)=>a+b,0)/gs.length*10+1e-9)/10:null};
+}
+function badge(c,n){
+  const p=partial(c,n);
+  if(!p.total)return "";
+  return `<div style="text-align:right;flex:none">${p.avg===null?`<span class="tag pend">Sin notas</span>`:`<span class="g ${p.avg<4?"r":"a"}">${fg(p.avg)}</span>`}<div class="mut">${p.done} de ${p.total} pruebas</div></div>`;
+}
 function vCourse(c){
   return `<button class="link" data-act="home">← Inicio</button><h1>${esc(c.name)}</h1>
-  <div class="card">${orderSelect("ord",c.order,'data-change="order"')}<p class="mut">La lista se ordena por apellido. Si algún nombre quedó mal separado, tócale «Editar».</p></div>
+  <div class="card">${orderSelect("ord",c.order,'data-change="order"')}<p class="mut">La lista se ordena por apellido. Si algún nombre quedó mal separado, tócale «Editar». El número de la derecha es el promedio parcial: las pruebas pendientes no cuentan.</p></div>
   <div class="card"><ul>${sorted(c).map(s=>{
     if(V.edit===s.n){const p=split(c,s);return `<li class="it"><form data-form="edit" style="width:100%"><label for="ea">Apellidos</label><input id="ea" required maxlength="40" value="${esc(p[0])}"><label for="eb">Nombres</label><input id="eb" maxlength="40" value="${esc(p[1])}"><p class="row"><button class="pri">Guardar</button><button type="button" data-act="cancel">Cancelar</button></p></form></li>`}
-    return `<li class="it"><div>${esc(disp(c,s))}<div><button class="link" data-act="edit" data-v="${s.n}">Editar</button> · ${del("rmst:"+s.n,"Quitar")}</div></div></li>`}).join("")||"<li class='mut'>Sin estudiantes.</li>"}</ul></div>
+    return `<li class="it"><div>${esc(disp(c,s))}<div><button class="link" data-act="edit" data-v="${s.n}">Editar</button> · ${del("rmst:"+s.n,"Quitar")}</div></div>${badge(c,s.n)}</li>`}).join("")||"<li class='mut'>Sin estudiantes.</li>"}</ul></div>
   <form class="card" data-form="add"><label for="al">Agregar estudiantes, uno por línea</label><textarea id="al" rows="3" required></textarea><p><button class="pri">Agregar</button></p></form>
   <p>${del("rmcourse","Borrar curso y sus evaluaciones")}</p>`;
 }
