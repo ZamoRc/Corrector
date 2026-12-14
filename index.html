@@ -22,7 +22,9 @@ button.link{border:0;background:none;color:var(--acc);padding:4px 0}
 button.danger{color:var(--bad)}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
 input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
+input[type=checkbox]{width:auto;margin:0;accent-color:var(--acc)}
 label{display:block;font-size:.9rem;color:var(--mut);margin:8px 0 3px}
+label.chk{display:flex;align-items:center;gap:8px;color:var(--fg);font-size:1rem;padding:6px 0;margin:0;cursor:pointer}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .sp{justify-content:space-between}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:12px 0}
@@ -33,11 +35,12 @@ li.it{display:flex;justify-content:space-between;gap:10px;align-items:center;pad
 li.it:last-child{border:0}li.it>div{min-width:0;overflow-wrap:anywhere}
 .q{display:flex;align-items:center;gap:6px;padding:4px 0}
 .q b{width:2.2em;font-variant-numeric:tabular-nums}
-.q button{width:42px;height:38px;padding:0;border-radius:19px}
+.q button{width:42px;height:38px;padding:0;border-radius:19px;flex:none}
 .q button.sel{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
 .q button.good{background:var(--ok);border-color:var(--ok);color:var(--card)}
 .q button.wrong{background:var(--bad);border-color:var(--bad);color:var(--card)}
 .q button.key{border:2px solid var(--ok)}
+.q input.pts{width:4.4em;padding:5px 6px;text-align:center;margin-left:auto;font-variant-numeric:tabular-nums}
 .tag{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:20px;white-space:nowrap}
 .tag.pend{background:var(--warnbg);color:var(--warn)}
 .g{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
@@ -224,11 +227,22 @@ function rectify({im,H}){
 }
 
 /* ---------- Puntaje y nota (escala 1,0 a 7,0) ---------- */
-function score(ev,ans){let n=0;for(let i=0;i<ev.nq;i++)if(ans[i]===ev.key[i])n++;return n}
-function grade(pts,max,ex){const p=pts/max,e=ex/100;return Math.round((p>=e?4+3*(p-e)/(1-e):1+3*p/e)*10+1e-9)/10}
+const qPts=(ev,q)=>{const v=ev.pts&&ev.pts[q]!=null?Number(ev.pts[q]):1;return v>=0?v:1};
+const maxPts=ev=>Math.round(Array.from({length:ev.nq},(_,q)=>qPts(ev,q)).reduce((a,b)=>a+b,0)*100)/100;
+function score(ev,ans){
+  let n=0;
+  for(let i=0;i<ev.nq;i++)if(ans[i]===ev.key[i])n+=qPts(ev,i);
+  return Math.round(n*100)/100;
+}
+function grade(pts,max,ex){
+  if(!max)return 4.0;
+  const p=pts/max,e=ex/100;
+  return Math.round((p>=e?4+3*(p-e)/(1-e):1+3*p/e)*10+1e-9)/10;
+}
 const fg=g=>g.toFixed(1).replace(".",",");
+const fp=p=>Number.isInteger(p)?String(p):String(p).replace(".",",");
 
-/* ---------- Datos ---------- */
+/* ---------- Datos y compatibilidad multi-curso / puntajes ---------- */
 const S={courses:{},evals:{}};
 let db=null,uid=null,downloads=null,where="";
 const chains={};
@@ -241,6 +255,37 @@ function put(id,doc){
   return chains[id];
 }
 const saveCourse=c=>put(c.id,c), saveEval=e=>put(e.id,e);
+
+/* Normaliza evaluaciones antiguas (1 curso y sin puntos por pregunta) al nuevo esquema */
+function normEval(e){
+  if(!Array.isArray(e.courses))e.courses=e.course?[e.course]:[];
+  e.courses=e.courses.filter(cid=>S.courses[cid]);
+  if(!Array.isArray(e.pts)||e.pts.length!==e.nq){
+    const old=Array.isArray(e.pts)?e.pts:[];
+    e.pts=Array.from({length:e.nq},(_,i)=>old[i]!=null&&Number(old[i])>=0?Number(old[i]):1);
+  }
+  if(!e.pesos||typeof e.pesos!=="object"){
+    e.pesos={};
+    if(e.courses.length)e.pesos[e.courses[0]]=Number(e.peso??10);
+  }
+  e.results=e.results||{};
+  /* Migra resultados antiguos con clave numérica "3" a clave compuesta "c_xxx:3" */
+  if(e.courses.length){
+    const c0=e.courses[0];
+    Object.keys(e.results).forEach(k=>{
+      if(/^\d+$/.test(k)){
+        e.results[c0+":"+k]=e.results[k];
+        delete e.results[k];
+      }
+    });
+  }
+  return e;
+}
+function normAll(){
+  Object.values(S.courses).forEach(c=>{if(typeof c.code!=="number")c.code=0});
+  Object.values(S.evals).forEach(normEval);
+}
+
 async function boot(){
   try{
     const cl=window.claude;
@@ -268,17 +313,41 @@ async function boot(){
     try{const v=JSON.parse(localStorage.getItem("corrector")||"null");if(v){Object.assign(S.courses,v.courses);Object.assign(S.evals,v.evals)}}catch(e){}
     where+="Los datos se guardan solo en este teléfono o computador. Descarga un respaldo de vez en cuando.";
   }
+  normAll();
   render();
 }
 
-/* ---------- Interfaz ---------- */
-const V={view:"home",id:null,tab:"pauta",queue:[],busy:"",confirm:null,manual:null,edit:null};
+/* ---------- Interfaz y helpers multi-curso ---------- */
+const V={view:"home",id:null,tab:"pauta",queue:[],busy:"",confirm:null,manual:null,edit:null,filterCourse:"all"};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const rid=()=>Math.random().toString(36).slice(2,9);
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3500)}
-const code=(ev,n)=>ev.num+"-"+String(n).padStart(3,"0");
-const courseOf=ev=>S.courses[ev.course];
+
+const coursesOf=ev=>(ev.courses||[]).map(cid=>S.courses[cid]).filter(Boolean);
+const evalHasCourse=(ev,cid)=>(ev.courses||[]).includes(cid);
+const rkey=(cid,n)=>cid+":"+n;
+const getRes=(ev,cid,n)=>ev.results[rkey(cid,n)];
+
+/* Genera un código único de 10 bits (1..1023) por estudiante dentro de la evaluación */
+function encodeSt(ev,cid,n){
+  const idx=ev.courses.indexOf(cid);
+  if(idx<=0)return n;
+  /* Usa offset por índice de curso para evitar colisiones entre cursos de una misma prueba */
+  return ((idx*250)+n)%1023||1023;
+}
+function decodeSt(ev,stVal){
+  for(let idx=0;idx<ev.courses.length;idx++){
+    const cid=ev.courses[idx],c=S.courses[cid];
+    if(!c)continue;
+    for(const s of c.students){
+      if(encodeSt(ev,cid,s.n)===stVal)return {cid,n:s.n};
+    }
+  }
+  return null;
+}
+const code=(ev,cid,n)=>ev.num+"-"+String(encodeSt(ev,cid,n)).padStart(3,"0");
+
 const PART=["de","del","la","las","los","san","santa","van","von","da","di"];
 function split(c,s){
   const i=s.name.indexOf(",");
@@ -293,9 +362,17 @@ function split(c,s){
 const disp=(c,s)=>split(c,s).filter(Boolean).join(", ");
 const sorted=c=>[...c.students].sort((a,b)=>{const x=split(c,a),y=split(c,b);return x[0].localeCompare(y[0],"es")||x[1].localeCompare(y[1],"es")});
 const orderSelect=(id,val,extra)=>`<label for="${id}">En la lista que pegaste, ¿qué va primero?</label><select id="${id}" ${extra||""}><option value="na">Nombres (Ana María Rojas Soto)</option><option value="ap" ${val==="ap"?"selected":""}>Apellidos (Rojas Soto Ana María)</option></select>`;
-const student=(ev,n)=>courseOf(ev).students.find(s=>s.n===n);
+const student=(cid,n)=>S.courses[cid]?S.courses[cid].students.find(s=>s.n===n):null;
 const keyDone=ev=>ev.key.length===ev.nq&&!ev.key.includes("-");
 const del=(what,label)=>V.confirm===what?`<button class="danger" data-act="${what}">Sí, borrar</button> <button data-act="cancel">No</button>`:`<button class="link danger" data-act="ask" data-v="${what}">${label}</button>`;
+
+function allEvalStudents(e){
+  const out=[];
+  coursesOf(e).forEach(c=>{
+    sorted(c).forEach(s=>out.push({c,s}));
+  });
+  return out;
+}
 
 function render(){
   const el=$("#app");
@@ -304,15 +381,24 @@ function render(){
   else el.innerHTML=vHome();
   if(V.view==="eval"&&V.tab==="corregir")V.queue.forEach((it,i)=>{const h=document.getElementById("img"+i);if(h&&it.canvas)h.appendChild(it.canvas)});
 }
+
 function vHome(){
   const cs=Object.values(S.courses),es=Object.values(S.evals).sort((a,b)=>b.created-a.created);
   return `<h1>Corrector de pruebas</h1><p class="mut">${esc(where)}</p>
-  <h2>Evaluaciones</h2><div class="card">${es.length?`<ul>${es.map(e=>{const c=courseOf(e),done=c.students.filter(s=>e.results[s.n]).length;return `<li class="it"><div><b>${esc(e.title)}</b><div class="mut">${esc(c.name)} · ${e.nq} preguntas · ${done} de ${c.students.length} revisadas</div></div><button data-act="openEval" data-v="${e.id}">Abrir</button></li>`}).join("")}</ul>`:`<p class="mut">Aquí aparecerán tus pruebas. ${cs.length?"Crea la primera abajo.":"Primero crea un curso con su lista."}</p>`}</div>
+  <h2>Evaluaciones</h2><div class="card">${es.length?`<ul>${es.map(e=>{
+    const ecs=coursesOf(e),cNames=ecs.map(c=>c.name).join(", ")||"Sin curso";
+    const totalSt=ecs.reduce((t,c)=>t+c.students.length,0);
+    const done=ecs.reduce((t,c)=>t+c.students.filter(s=>getRes(e,c.id,s.n)).length,0);
+    return `<li class="it"><div><b>${esc(e.title)}</b><div class="mut">${esc(cNames)} · ${e.nq} preg. (${fp(maxPts(e))} pts) · ${done} de ${totalSt} revisadas</div></div><button data-act="openEval" data-v="${e.id}">Abrir</button></li>`;
+  }).join("")}</ul>`:`<p class="mut">Aquí aparecerán tus pruebas. ${cs.length?"Crea la primera abajo.":"Primero crea un curso con su lista."}</p>`}</div>
   ${cs.length?`<form class="card" data-form="eval"><b>Nueva evaluación</b>
    <label for="et">Nombre</label><input id="et" required maxlength="40" placeholder="Ej.: Control de fracciones">
-   <label for="ec">Curso</label><select id="ec" data-change="ecurso">${cs.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+   <label>Cursos asignados (elige uno o más)</label>
+   <div style="border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:4px">
+     ${cs.map((c,idx)=>`<label class="chk"><input type="checkbox" name="ecourses" value="${c.id}" ${idx===0?"checked":""}><span>${esc(c.name)} <span class="mut">(${c.students.length} est.)</span></span></label>`).join("")}
+   </div>
    <label for="en">Cantidad de preguntas</label><select id="en"><option>5</option><option selected>10</option><option>30</option></select>
-   <label for="ew">Ponderación (%)</label><input id="ew" type="number" inputmode="decimal" min="0" max="100" step="any" value="${Math.min(10,libre(cs[0].id))}" required>
+   <label for="ew">Ponderación inicial por curso (%)</label><input id="ew" type="number" inputmode="decimal" min="0" max="100" step="any" value="${Math.min(10,libre(cs[0].id))}" required>
    <p><button class="pri">Crear evaluación</button></p></form>`:""}
   <h2>Cursos</h2>${cs.length?`<div class="card"><ul>${cs.map(c=>`<li class="it"><div><b>${esc(c.name)}</b><div class="mut">${c.students.length} estudiantes</div></div><button data-act="openCourse" data-v="${c.id}">Ver lista</button></li>`).join("")}</ul></div>`:""}
   <form class="card" data-form="course"><b>Nuevo curso</b>
@@ -323,21 +409,26 @@ function vHome(){
   <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
   <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>`;
 }
-const peso=e=>{const p=Number(e.peso??10);return p>=0&&p<=100?p:10};
+
+const peso=(e,cid)=>{
+  if(e.pesos&&e.pesos[cid]!=null){const p=Number(e.pesos[cid]);return p>=0&&p<=100?p:10}
+  const p=Number(e.peso??10);return p>=0&&p<=100?p:10;
+};
 /* espacio libre (%) en un curso, sin contar la evaluación indicada */
-const libre=(course,except)=>Math.max(0,Math.round((100-Object.values(S.evals).filter(e=>e.course===course&&e.id!==except).reduce((t,e)=>t+peso(e),0))*100)/100);
+const libre=(cid,except)=>Math.max(0,Math.round((100-Object.values(S.evals).filter(e=>evalHasCourse(e,cid)&&e.id!==except).reduce((t,e)=>t+peso(e,cid),0))*100)/100);
 const pct=n=>String(n).replace(".",",")+" %";
+
 function partial(c,n){
-  const evs=Object.values(S.evals).filter(e=>e.course===c.id&&keyDone(e)&&peso(e)>0);
-  const done=evs.filter(e=>e.results[n]),w=done.reduce((t,e)=>t+peso(e),0);
-  const sum=done.reduce((t,e)=>t+grade(score(e,e.results[n].ans),e.nq,e.exig)*peso(e),0);
+  const evs=Object.values(S.evals).filter(e=>evalHasCourse(e,c.id)&&keyDone(e)&&peso(e,c.id)>0);
+  const done=evs.filter(e=>getRes(e,c.id,n)),w=done.reduce((t,e)=>t+peso(e,c.id),0);
+  const sum=done.reduce((t,e)=>t+grade(score(e,getRes(e,c.id,n).ans),maxPts(e),e.exig)*peso(e,c.id),0);
   return {done:done.length,total:evs.length,avg:w?Math.round(sum/w*10+1e-9)/10:null};
 }
 function weights(c){
-  const evs=Object.values(S.evals).filter(e=>e.course===c.id).sort((a,b)=>a.created-b.created);
+  const evs=Object.values(S.evals).filter(e=>evalHasCourse(e,c.id)).sort((a,b)=>a.created-b.created);
   if(!evs.length)return "";
-  const total=Math.round(evs.reduce((t,e)=>t+peso(e),0)*10)/10;
-  return `<div class="card"><b>Ponderaciones (%)</b><ul>${evs.map(e=>`<li class="it"><div><label for="w_${e.id}" style="margin:0;color:var(--fg)">${esc(e.title)}</label></div><input id="w_${e.id}" type="number" inputmode="decimal" min="0" max="100" step="any" value="${peso(e)}" data-change="peso" data-v="${e.id}" style="width:6em;flex:none"></li>`).join("")}</ul><p class="mut">Suman ${pct(total)}${total>100?": pasan de 100 %, baja alguna":` de 100 %; queda ${pct(libre(c.id))} libre`}. El promedio parcial se calcula en proporción sobre lo que cada estudiante ha rendido. Con 0 la prueba no cuenta.</p></div>`;
+  const total=Math.round(evs.reduce((t,e)=>t+peso(e,c.id),0)*10)/10;
+  return `<div class="card"><b>Ponderaciones (%)</b><ul>${evs.map(e=>`<li class="it"><div><label for="w_${e.id}" style="margin:0;color:var(--fg)">${esc(e.title)}</label></div><input id="w_${e.id}" type="number" inputmode="decimal" min="0" max="100" step="any" value="${peso(e,c.id)}" data-change="peso" data-v="${e.id}" data-cid="${c.id}" style="width:6em;flex:none"></li>`).join("")}</ul><p class="mut">Suman ${pct(total)}${total>100?": pasan de 100 %, baja alguna":` de 100 %; queda ${pct(libre(c.id))} libre`}. El promedio parcial se calcula en proporción sobre lo que cada estudiante ha rendido. Con 0 la prueba no cuenta.</p></div>`;
 }
 function badge(c,n){
   const p=partial(c,n);
@@ -352,57 +443,100 @@ function vCourse(c){
     if(V.edit===s.n){const p=split(c,s);return `<li class="it"><form data-form="edit" style="width:100%"><label for="ea">Apellidos</label><input id="ea" required maxlength="40" value="${esc(p[0])}"><label for="eb">Nombres</label><input id="eb" maxlength="40" value="${esc(p[1])}"><p class="row"><button class="pri">Guardar</button><button type="button" data-act="cancel">Cancelar</button></p></form></li>`}
     return `<li class="it"><div>${esc(disp(c,s))}<div><button class="link" data-act="edit" data-v="${s.n}">Editar</button> · ${del("rmst:"+s.n,"Quitar")}</div></div>${badge(c,s.n)}</li>`}).join("")||"<li class='mut'>Sin estudiantes.</li>"}</ul></div>
   <form class="card" data-form="add"><label for="al">Agregar estudiantes, uno por línea</label><textarea id="al" rows="3" required></textarea><p><button class="pri">Agregar</button></p></form>
-  <p>${del("rmcourse","Borrar curso y sus evaluaciones")}</p>`;
+  <p>${del("rmcourse","Borrar curso")}</p>`;
 }
+
 function vEval(e){
-  const c=courseOf(e),tabs=[["pauta","Pauta"],["hojas","Hojas"],["corregir","Corregir"],["resultados","Resultados"]];
-  return `<button class="link" data-act="home">← Inicio</button><h1>${esc(e.title)}</h1><div class="mut">${esc(c.name)} · ${e.nq} preguntas</div>
+  const ecs=coursesOf(e),cNames=ecs.map(c=>c.name).join(", ")||"Sin curso";
+  const tabs=[["pauta","Pauta"],["hojas","Hojas"],["corregir","Corregir"],["resultados","Resultados"]];
+  return `<button class="link" data-act="home">← Inicio</button><h1>${esc(e.title)}</h1><div class="mut">${esc(cNames)} · ${e.nq} preguntas · ${fp(maxPts(e))} pts</div>
   <div class="tabs" role="tablist">${tabs.map(t=>`<button role="tab" aria-selected="${V.tab===t[0]}" data-act="tab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
   ${({pauta:vKey,hojas:vSheets,corregir:vScan,resultados:vResults})[V.tab](e)}`;
 }
-function qrows(n,ans,act,key){
-  return Array.from({length:n},(_,q)=>`<div class="q"><b>${q+1}.</b>${[...LET].map(l=>{let k="";if(ans[q]===l)k=key?(key[q]===l?"good":"wrong"):"sel";else if(key&&key[q]===l)k="key";return `<button type="button" class="${k}" aria-pressed="${ans[q]===l}" data-act="${act}" data-q="${q}" data-v="${l}">${l}</button>`}).join("")}${key&&(ans[q]==="-"||ans[q]==="*")?`<span class="mut">${ans[q]==="-"?"en blanco":"doble"}</span>`:""}</div>`).join("");
+function qrows(n,ans,act,key,pts){
+  return Array.from({length:n},(_,q)=>{
+    const pInput=pts?`<input class="pts" type="number" inputmode="decimal" min="0" max="100" step="any" value="${pts[q]??1}" aria-label="Puntos pregunta ${q+1}" title="Puntaje pregunta ${q+1}" data-change="qpts" data-q="${q}">`:"";
+    return `<div class="q"><b>${q+1}.</b>${[...LET].map(l=>{let k="";if(ans[q]===l)k=key?(key[q]===l?"good":"wrong"):"sel";else if(key&&key[q]===l)k="key";return `<button type="button" class="${k}" aria-pressed="${ans[q]===l}" data-act="${act}" data-q="${q}" data-v="${l}">${l}</button>`}).join("")}${key&&(ans[q]==="-"||ans[q]==="*")?`<span class="mut">${ans[q]==="-"?"en blanco":"doble"}</span>`:""}${pInput}</div>`;
+  }).join("");
 }
 function vKey(e){
-  return `<div class="card">${qrows(e.nq,e.key,"key")}</div>
+  const allCs=Object.values(S.courses);
+  return `<div class="card">
+    <div class="row sp" style="margin-bottom:6px"><b>Alternativa correcta y puntaje</b><span class="mut">Total: <b>${fp(maxPts(e))} pts</b></span></div>
+    ${qrows(e.nq,e.key,"key",null,e.pts)}
+  </div>
+  <div class="card">
+    <b>Cursos asignados</b>
+    <div style="margin-top:4px">${allCs.map(c=>`<label class="chk"><input type="checkbox" data-change="evcourse" data-cid="${c.id}" ${evalHasCourse(e,c.id)?"checked":""}><span>${esc(c.name)} <span class="mut">(${c.students.length} est.)</span></span></label>`).join("")}</div>
+    <p class="mut">Puedes asignar esta misma evaluación a varios cursos. Los resultados se guardan por curso y estudiante.</p>
+  </div>
   <div class="card"><label for="ex">Exigencia para la nota 4,0 (%)</label><input id="ex" type="number" min="1" max="99" value="${e.exig}" data-change="exig">
   <p class="mut">Los cambios se guardan solos y las notas se recalculan.</p></div>
   ${keyDone(e)?`<p><button class="pri" data-act="tab" data-v="hojas">Seguir: hojas de respuesta</button></p>`:`<p class="note">Marca la alternativa correcta de las ${e.nq} preguntas.</p>`}
   <p>${del("rmeval","Borrar evaluación")}</p>`;
 }
-function vSheets(e){
-  const c=courseOf(e),pend=c.students.filter(s=>!e.results[s.n]).length;
-  return `<div class="card"><p>Cada hoja trae el nombre y el código del estudiante. Salen dos por página carta: imprime y corta por la línea punteada.</p>
-  ${downloads?`<div class="row"><button class="pri" data-act="pdf" data-v="all">Descargar PDF del curso (${c.students.length})</button>${pend&&pend<c.students.length?`<button data-act="pdf" data-v="pend">Solo pendientes (${pend})</button>`:""}</div>`:`<p class="note">La descarga no está disponible en esta vista. Abre la página desde claude.ai en un navegador.</p>`}</div>
-  <div class="card"><ul>${sorted(c).map(s=>`<li class="it"><div>${esc(disp(c,s))}</div><span class="mut">${code(e,s.n)}</span></li>`).join("")}</ul></div>`;
+
+function courseFilterBar(e){
+  const ecs=coursesOf(e);
+  if(ecs.length<=1)return "";
+  const cur=ecs.some(c=>c.id===V.filterCourse)?V.filterCourse:"all";
+  return `<div style="margin-bottom:10px"><label for="fc">Filtrar por curso</label><select id="fc" data-change="fcurso"><option value="all">Todos los cursos (${ecs.length})</option>${ecs.map(c=>`<option value="${c.id}" ${cur===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>`;
 }
+function filteredCourses(e){
+  const ecs=coursesOf(e);
+  if(ecs.length<=1||V.filterCourse==="all"||!ecs.some(c=>c.id===V.filterCourse))return ecs;
+  return ecs.filter(c=>c.id===V.filterCourse);
+}
+
+function vSheets(e){
+  const ecs=filteredCourses(e);
+  const allSt=ecs.flatMap(c=>sorted(c).map(s=>({c,s})));
+  const pend=allSt.filter(({c,s})=>!getRes(e,c.id,s.n)).length;
+  return `<div class="card">${courseFilterBar(e)}<p>Cada hoja trae el nombre, curso y código único del estudiante. Salen dos por página carta: imprime y corta por la línea punteada.</p>
+  ${downloads?`<div class="row"><button class="pri" data-act="pdf" data-v="all">Descargar PDF (${allSt.length})</button>${pend&&pend<allSt.length?`<button data-act="pdf" data-v="pend">Solo pendientes (${pend})</button>`:""}</div>`:`<p class="note">La descarga no está disponible en esta vista. Abre la página desde claude.ai en un navegador.</p>`}</div>
+  ${ecs.map(c=>`<div class="card">${ecs.length>1?`<b>${esc(c.name)}</b>`:""}<ul>${sorted(c).map(s=>`<li class="it"><div>${esc(disp(c,s))}</div><span class="mut">${code(e,c.id,s.n)}</span></li>`).join("")}</ul></div>`).join("")}`;
+}
+
 function vScan(e){
   if(!keyDone(e))return `<p class="note">Antes de corregir, completa la pauta.</p><button data-act="tab" data-v="pauta">Ir a la pauta</button>`;
   return `<div class="card"><div class="row"><label class="btn pri" style="margin:0;color:var(--accfg)">Tomar foto<input type="file" accept="image/*" capture="environment" data-change="photo"></label>
   <label class="btn" style="margin:0;color:var(--fg)">Elegir varias fotos<input type="file" accept="image/*" multiple data-change="photo"></label></div>
-  <p class="mut">Una hoja por foto, con los 4 cuadrados negros visibles, buena luz y sin sombras.</p>${V.busy?`<p role="status"><b>${esc(V.busy)}</b></p>`:""}</div>
+  <p class="mut">Una hoja por foto, con los 4 cuadrados negros visibles, buena luz y sin sombras. Detecta automáticamente a qué curso pertenece cada hoja.</p>${V.busy?`<p role="status"><b>${esc(V.busy)}</b></p>`:""}</div>
   ${V.queue.map((it,i)=>vItem(e,it,i)).join("")}`;
 }
 function vItem(e,it,i){
   if(it.error)return `<div class="card"><p class="note">${esc(it.file)}: ${esc(it.error)}</p><button data-act="drop" data-v="${i}">Descartar</button></div>`;
-  const s=it.st?student(e,it.st):null,p=score(e,it.ans),g=grade(p,e.nq,e.exig);
-  return `<div class="card"><div class="row sp"><b>${s?esc(disp(courseOf(e),s)):"Estudiante sin identificar"}</b><span class="g ${g<4?"r":"a"}">${fg(g)}</span></div>
-  <div class="mut">${p} de ${e.nq} correctas · ${it.saved?"Guardado":"Sin guardar"}</div>
+  const c=it.cid?S.courses[it.cid]:null,s=c&&it.st?student(it.cid,it.st):null;
+  const p=score(e,it.ans),mp=maxPts(e),g=grade(p,mp,e.exig);
+  const ecs=coursesOf(e);
+  return `<div class="card"><div class="row sp"><div><b>${s?esc(disp(c,s)):"Estudiante sin identificar"}</b>${s&&ecs.length>1?` <span class="mut">(${esc(c.name)})</span>`:""}</div><span class="g ${g<4?"r":"a"}">${fg(g)}</span></div>
+  <div class="mut">${fp(p)} de ${fp(mp)} pts · ${it.saved?"Guardado":"Sin guardar"}</div>
   ${it.note?`<p class="note">${esc(it.note)}</p>`:""}
-  ${!it.manual&&!it.st?`<label for="who${i}">¿De quién es esta hoja?</label><select id="who${i}" data-change="who" data-v="${i}"><option value="">Elige un estudiante</option>${sorted(courseOf(e)).map(x=>`<option value="${x.n}">${esc(disp(courseOf(e),x))}</option>`).join("")}</select>`:""}
-  ${it.open?`<div id="img${i}"></div>${qrows(e.nq,it.ans,"fix"+i,e.key)}<p class="row">${it.saved?"":`<button class="pri" data-act="save" data-v="${i}" ${it.st?"":"disabled"}>Guardar resultado</button>`}<button data-act="toggle" data-v="${i}">Cerrar detalle</button>${it.saved?"":`<button data-act="drop" data-v="${i}">Descartar</button>`}</p>`:`<p><button data-act="toggle" data-v="${i}">Ver y corregir respuestas</button></p>`}</div>`;
+  ${!it.manual&&(!it.st||!it.cid)?`<label for="who${i}">¿De quién es esta hoja?</label><select id="who${i}" data-change="who" data-v="${i}"><option value="">Elige un estudiante</option>${ecs.map(co=>`<optgroup label="${esc(co.name)}">${sorted(co).map(x=>`<option value="${co.id}:${x.n}">${esc(disp(co,x))}</option>`).join("")}</optgroup>`).join("")}</select>`:""}
+  ${it.open?`<div id="img${i}"></div>${qrows(e.nq,it.ans,"fix"+i,e.key)}<p class="row">${it.saved?"":`<button class="pri" data-act="save" data-v="${i}" ${it.st&&it.cid?"":"disabled"}>Guardar resultado</button>`}<button data-act="toggle" data-v="${i}">Cerrar detalle</button>${it.saved?"":`<button data-act="drop" data-v="${i}">Descartar</button>`}</p>`:`<p><button data-act="toggle" data-v="${i}">Ver y corregir respuestas</button></p>`}</div>`;
 }
+
 function vResults(e){
-  const c=courseOf(e),list=sorted(c),done=list.filter(s=>e.results[s.n]),pend=list.filter(s=>!e.results[s.n]);
   if(!keyDone(e))return `<p class="note">Completa la pauta para calcular las notas.</p>`;
-  const gs=done.map(s=>grade(score(e,e.results[s.n].ans),e.nq,e.exig));
-  let html=`<div class="card"><b>${done.length}</b> revisadas · <b>${pend.length}</b> pendientes${gs.length?` · promedio <b>${fg(Math.round(gs.reduce((a,b)=>a+b,0)/gs.length*10)/10)}</b>`:""}</div>`;
-  if(V.manual)html+=`<div class="card"><b>${student(e,V.manual.st)?esc(disp(c,student(e,V.manual.st))):""}</b>${qrows(e.nq,V.manual.ans,"man")}<p class="row"><button class="pri" data-act="manSave">Guardar resultado</button><button data-act="manCancel">Cancelar</button></p></div>`;
-  html+=`<div class="card"><ul>${list.map(s=>{const r=e.results[s.n];if(!r)return `<li class="it"><div>${esc(disp(c,s))}<div><span class="tag pend">Pendiente</span></div></div><button class="link" data-act="manual" data-v="${s.n}">Ingresar a mano</button></li>`;const p=score(e,r.ans),g=grade(p,e.nq,e.exig);return `<li class="it"><div>${esc(disp(c,s))}<div class="mut">${p}/${e.nq} · <button class="link" data-act="manual" data-v="${s.n}">Editar</button> · ${del("rmres:"+s.n,"Volver a pendiente")}</div></div><span class="g ${g<4?"r":"a"}">${fg(g)}</span></li>`}).join("")}</ul></div>`;
-  if(done.length){
-    html+=`<h2>Aciertos por pregunta</h2><div class="card">${Array.from({length:e.nq},(_,q)=>{const pc=Math.round(100*done.filter(s=>e.results[s.n].ans[q]===e.key[q]).length/done.length);return `<div class="q"><b>${q+1}.</b><div class="bar"><i style="width:${pc}%"></i></div><span class="mut" style="width:3.2em;text-align:right">${pc}%</span></div>`}).join("")}</div>`;
+  const ecs=filteredCourses(e),mp=maxPts(e);
+  const list=ecs.flatMap(c=>sorted(c).map(s=>({c,s})));
+  const done=list.filter(({c,s})=>getRes(e,c.id,s.n)),pend=list.filter(({c,s})=>!getRes(e,c.id,s.n));
+  const gs=done.map(({c,s})=>grade(score(e,getRes(e,c.id,s.n).ans),mp,e.exig));
+  let html=`<div class="card">${courseFilterBar(e)}<b>${done.length}</b> revisadas · <b>${pend.length}</b> pendientes${gs.length?` · promedio <b>${fg(Math.round(gs.reduce((a,b)=>a+b,0)/gs.length*10)/10)}</b>`:""}</div>`;
+  if(V.manual){
+    const mc=S.courses[V.manual.cid],ms=mc?student(mc.id,V.manual.st):null;
+    html+=`<div class="card"><b>${ms?esc(disp(mc,ms)):""}${mc&&coursesOf(e).length>1?` (${esc(mc.name)})`:""}</b>${qrows(e.nq,V.manual.ans,"man")}<p class="row"><button class="pri" data-act="manSave">Guardar resultado</button><button data-act="manCancel">Cancelar</button></p></div>`;
   }
-  if(downloads)html+=`<p><button class="pri" data-act="xlsx">Descargar Excel con respuestas por pregunta</button></p>`;
+  html+=ecs.map(c=>`<div class="card">${ecs.length>1?`<b>${esc(c.name)}</b>`:""}<ul>${sorted(c).map(s=>{
+    const r=getRes(e,c.id,s.n),rk=rkey(c.id,s.n);
+    if(!r)return `<li class="it"><div>${esc(disp(c,s))}<div><span class="tag pend">Pendiente</span></div></div><button class="link" data-act="manual" data-v="${rk}">Ingresar a mano</button></li>`;
+    const p=score(e,r.ans),g=grade(p,mp,e.exig);
+    return `<li class="it"><div>${esc(disp(c,s))}<div class="mut">${fp(p)}/${fp(mp)} pts · <button class="link" data-act="manual" data-v="${rk}">Editar</button> · ${del("rmres:"+rk,"Volver a pendiente")}</div></div><span class="g ${g<4?"r":"a"}">${fg(g)}</span></li>`;
+  }).join("")}</ul></div>`).join("");
+  if(done.length){
+    html+=`<h2>Aciertos por pregunta</h2><div class="card">${Array.from({length:e.nq},(_,q)=>{const pc=Math.round(100*done.filter(({c,s})=>getRes(e,c.id,s.n).ans[q]===e.key[q]).length/done.length);return `<div class="q"><b>${q+1}.</b><div class="bar"><i style="width:${pc}%"></i></div><span class="mut" style="width:3.2em;text-align:right">${pc}%</span></div>`}).join("")}</div>`;
+  }
+  if(downloads)html+=`<p><button class="pri" data-act="xlsx">Descargar Excel con respuestas y puntajes</button></p>`;
   return html;
 }
 
@@ -426,7 +560,6 @@ function zip(files){
 }
 const xe=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"").replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
 const colName=i=>i<26?String.fromCharCode(65+i):colName(Math.floor(i/26)-1)+colName(i%26);
-/* celda: texto, número, o {f:fórmula, v:valor}; s = estilo */
 function sheetXML(rows,widths,freeze){
   const cell=(c,ref)=>{
     if(c==null)return "";
@@ -437,47 +570,80 @@ function sheetXML(rows,widths,freeze){
   };
   return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${freeze?`<sheetViews><sheetView workbookViewId="0"><pane xSplit="${freeze[0]}" ySplit="${freeze[1]}" topLeftCell="${colName(freeze[0])}${freeze[1]+1}" state="frozen"/></sheetView></sheetViews>`:""}<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r,i)=>`<row r="${i+1}">${r.map((c,j)=>cell(c,colName(j)+(i+1))).join("")}</row>`).join("")}</sheetData></worksheet>`;
 }
+function safeSheetName(name,used){
+  let base=name.replace(/[\\/?*\[\]:]/g,"").trim().slice(0,28)||"Curso";
+  let out=base,k=2;
+  while(used.has(out.toLowerCase()))out=base.slice(0,25)+" "+k++;
+  used.add(out.toLowerCase());
+  return out;
+}
 function makeXLSX(e){
-  const co=courseOf(e),list=sorted(co),nq=e.nq,qs=Array.from({length:nq},(_,q)=>q),first=5,ex=e.exig/100;
-  const qc=q=>colName(first+q),pc=colName(first+nq),last=list.length+2,state=`Respuestas!$E$3:$E$${last}`;
-  const done=list.filter(s=>e.results[s.n]);
-  const head=["N°","Apellidos","Nombres","Código","Estado",...qs.map(q=>"P"+(q+1)),"Puntaje","Nota"].map(x=>[x,1]);
-  const rows=[head,[["",1],["Pauta",1],["",1],["",1],["",1],...qs.map(q=>[e.key[q],1])]];
-  list.forEach((s,i)=>{
-    const [ap,no]=split(co,s),r=e.results[s.n],n=i+3,base=[i+1,ap,no,code(e,s.n)];
-    if(!r){rows.push([...base,["Pendiente",7]]);return}
-    const p=score(e,r.ans),ratio=`${pc}${n}/${nq}`;
-    rows.push([...base,"Revisada",...qs.map(q=>[r.ans[q],r.ans[q]===e.key[q]?2:3]),
-      [{f:`SUMPRODUCT(--(${qc(0)}${n}:${qc(nq-1)}${n}=$${qc(0)}$2:$${qc(nq-1)}$2))`,v:p},6],
-      [{f:`ROUND(IF(${ratio}>=${ex},4+3*(${ratio}-${ex})/(1-${ex}),1+3*(${ratio})/${ex}),1)`,v:grade(p,nq,e.exig)},5]]);
+  const ecs=coursesOf(e),nq=e.nq,qs=Array.from({length:nq},(_,q)=>q),first=5,ex=e.exig/100;
+  const qc=q=>colName(first+q),pc=colName(first+nq),mp=maxPts(e);
+  const usedNames=new Set(["logro por ítem"]);
+  const sheets=[];
+
+  ecs.forEach(co=>{
+    const sName=ecs.length===1?"Respuestas":safeSheetName(co.name,usedNames);
+    const list=sorted(co),last=list.length+3,state=`'${sName}'!$E$4:$E$${last}`;
+    const done=list.filter(s=>getRes(e,co.id,s.n));
+    const head=["N°","Apellidos","Nombres","Código","Estado",...qs.map(q=>"P"+(q+1)),"Puntaje","Nota"].map(x=>[x,1]);
+    const rowKey=[["",1],["Pauta",1],["",1],["",1],["",1],...qs.map(q=>[e.key[q],1]),["",1],["",1]];
+    const rowPts=[["",1],["Puntaje",1],["",1],["",1],["",1],...qs.map(q=>[qPts(e,q),1]),[{f:`SUM(${qc(0)}3:${qc(nq-1)}3)`,v:mp},1],["",1]];
+    const rows=[head,rowKey,rowPts];
+    list.forEach((s,i)=>{
+      const [ap,no]=split(co,s),r=getRes(e,co.id,s.n),n=i+4,base=[i+1,ap,no,code(e,co.id,s.n)];
+      if(!r){rows.push([...base,["Pendiente",7]]);return}
+      const p=score(e,r.ans),ratio=`${pc}${n}/$${pc}$3`;
+      rows.push([...base,"Revisada",...qs.map(q=>[r.ans[q],r.ans[q]===e.key[q]?2:3]),
+        [{f:`SUMPRODUCT(--(${qc(0)}${n}:${qc(nq-1)}${n}=$${qc(0)}$2:$${qc(nq-1)}$2),$${qc(0)}$3:$${qc(nq-1)}$3)`,v:p},6],
+        [{f:`ROUND(IF(${ratio}>=${ex},4+3*(${ratio}-${ex})/(1-${ex}),1+3*(${ratio})/${ex}),1)`,v:grade(p,mp,e.exig)},5]]);
+    });
+    const pct=(q,v)=>[{f:`IFERROR(COUNTIF('${sName}'!${qc(q)}$4:${qc(q)}$${last},'${sName}'!${qc(q)}$2)/COUNTIF(${state},"Revisada"),"")`,v},4];
+    const ratioQ=q=>done.length?done.filter(s=>getRes(e,co.id,s.n).ans[q]===e.key[q]).length/done.length:"";
+    rows.push([null,["% de logro",1],null,null,null,...qs.map(q=>pct(q,ratioQ(q)))]);
+    sheets.push({name:sName,xml:sheetXML(rows,[5,24,22,10,11,...qs.map(()=>5),9,7],[3,3]),co,list,done,last});
   });
-  const pct=(q,v)=>[{f:`IFERROR(COUNTIF(Respuestas!${qc(q)}$3:${qc(q)}$${last},Respuestas!${qc(q)}$2)/COUNTIF(${state},"Revisada"),"")`,v},4];
-  const ratioQ=q=>done.length?done.filter(s=>e.results[s.n].ans[q]===e.key[q]).length/done.length:"";
-  rows.push([null,["% de logro",1],null,null,null,...qs.map(q=>pct(q,ratioQ(q)))]);
-  const items=[["Pregunta","Correcta","A","B","C","D","En blanco","Doble marca","% de logro"].map(x=>[x,1])];
+
+  /* Hoja consolidada de logro por ítem */
+  const allDone=sheets.flatMap(sh=>sh.done.map(s=>({co:sh.co,s})));
+  const items=[["Pregunta","Correcta","Puntaje","A","B","C","D","En blanco","Doble marca","% de logro"].map(x=>[x,1])];
   qs.forEach(q=>{
-    const range=`Respuestas!${qc(q)}$3:${qc(q)}$${last}`;
-    items.push([[q+1,6],[e.key[q],6],...[["A","A"],["B","B"],["C","C"],["D","D"],["-","-"],["~*","*"]].map(([crit,ch])=>[{f:`COUNTIF(${range},"${crit}")`,v:done.filter(s=>e.results[s.n].ans[q]===ch).length},e.key[q]===ch?2:6]),pct(q,ratioQ(q))]);
+    const countCrit=crit=>sheets.map(sh=>`COUNTIF('${sh.name}'!${qc(q)}$4:${qc(q)}$${sh.last},"${crit}")`).join("+");
+    const totalRev=sheets.map(sh=>`COUNTIF('${sh.name}'!$E$4:$E$${sh.last},"Revisada")`).join("+");
+    const correctCount=countCrit(e.key[q]);
+    const ratioAll=allDone.length?allDone.filter(({co,s})=>getRes(e,co.id,s.n).ans[q]===e.key[q]).length/allDone.length:"";
+    items.push([
+      [q+1,6],[e.key[q],6],[qPts(e,q),6],
+      ...[["A","A"],["B","B"],["C","C"],["D","D"],["-","-"],["~*","*"]].map(([crit,ch])=>[
+        {f:countCrit(crit),v:allDone.filter(({co,s})=>getRes(e,co.id,s.n).ans[q]===ch).length},
+        e.key[q]===ch?2:6
+      ]),
+      [{f:`IFERROR((${correctCount})/(${totalRev}),"")`,v:ratioAll},4]
+    ]);
   });
-  items.push([],[`${e.title} · ${co.name} · ${done.length} revisadas, ${list.length-done.length} pendientes. Los pendientes no entran en el % de logro.`]);
+  const totalSt=sheets.reduce((t,sh)=>t+sh.list.length,0);
+  items.push([],[`${e.title} · ${ecs.map(c=>c.name).join(", ")} · ${allDone.length} revisadas, ${totalSt-allDone.length} pendientes. Los pendientes no entran en el % de logro.`]);
+  sheets.push({name:"Logro por ítem",xml:sheetXML(items,[11,10,9,7,7,7,7,11,13,12],[0,1])});
+
   const fill=c=>`<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`;
   const xf=(num,font,fl,center)=>`<xf numFmtId="${num}" fontId="${font}" fillId="${fl}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"${center?' applyAlignment="1"><alignment horizontal="center"/></xf>':"/>"}`;
   const styles=`<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FFDCE6F2")}${fill("FFD8F0DF")}${fill("FFF8D7D4")}${fill("FFFDF0CF")}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8">${xf(0,0,0)}${xf(0,1,2,true)}${xf(0,0,3,true)}${xf(0,0,4,true)}${xf(9,1,0,true)}${xf(164,1,0,true)}${xf(0,0,0,true)}${xf(0,0,5)}</cellXfs></styleSheet>`;
   const X='<?xml version="1.0" encoding="UTF-8"?>',R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",CT="application/vnd.openxmlformats-officedocument.spreadsheetml.";
-  return zip([
-    ["[Content_Types].xml",`${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${CT}worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="${CT}worksheet+xml"/></Types>`],
+  const files=[
+    ["[Content_Types].xml",`${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${CT}worksheet+xml"/>`).join("")}</Types>`],
     ["_rels/.rels",`${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ["xl/workbook.xml",`${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets><sheet name="Respuestas" sheetId="1" r:id="rId1"/><sheet name="Logro por ítem" sheetId="2" r:id="rId2"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`],
-    ["xl/_rels/workbook.xml.rels",`${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/workbook.xml",`${X}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${sheets.map((sh,i)=>`<sheet name="${xe(sh.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`],
+    ["xl/_rels/workbook.xml.rels",`${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ["xl/styles.xml",styles],
-    ["xl/worksheets/sheet1.xml",sheetXML(rows,[5,24,22,10,11,...qs.map(()=>5),9,7],[3,2])],
-    ["xl/worksheets/sheet2.xml",sheetXML(items,[11,10,7,7,7,7,11,13,12],[0,1])]
-  ]);
+    ...sheets.map((sh,i)=>["xl/worksheets/sheet"+(i+1)+".xml",sh.xml])
+  ];
+  return zip(files);
 }
 
 /* ---------- Acciones ---------- */
 function setAns(str,q,l){const a=[...str];a[q]=a[q]===l?"-":l;return a.join("")}
-function saveResult(e,st,ans){e.results[st]={ans,at:Date.now()};saveEval(e)}
+function saveResult(e,cid,st,ans){e.results[rkey(cid,st)]={ans,at:Date.now()};saveEval(e)}
 async function download(filename,data){
   try{await downloads.save({filename,data})}catch(err){if(err.code!=="declined")toast("No se pudo descargar el archivo.")}
 }
@@ -496,16 +662,18 @@ async function processFile(e,file){
   try{img=new Image();img.src=url;await img.decode()}catch(_){return bad("no se pudo abrir la imagen.")}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
   const loc=locate(img);
   if(!loc)return bad("no encontré los 4 cuadrados negros. Toma la foto de nuevo, con la hoja completa y bien iluminada.");
-  let st=null;const notes=[];
+  let st=null,cid=null;const notes=[];
   if(loc.code){
     if(loc.code.ev!==e.num){const o=Object.values(S.evals).find(x=>x.num===loc.code.ev);return bad(o?`esta hoja es de «${o.title}». Corrígela desde esa evaluación.`:"esta hoja es de otra evaluación.")}
-    if(student(e,loc.code.st))st=loc.code.st;else notes.push("El estudiante de esta hoja ya no está en la lista.");
+    const found=decodeSt(e,loc.code.st);
+    if(found&&student(found.cid,found.n)){cid=found.cid;st=found.n}
+    else notes.push("El estudiante de esta hoja ya no está en los cursos asignados.");
   }else notes.push("No pude leer el código. Elige al estudiante y revisa las respuestas.");
   const read=readAnswers(loc,e.nq),ans=read.map(r=>r.a).join(""),doubt=read.map((r,q)=>r.flag?q+1:0).filter(Boolean);
   if(doubt.length)notes.push("Revisa la marca en la pregunta "+doubt.join(", ")+".");
-  if(st&&e.results[st])notes.push("Este estudiante ya tenía un resultado. Si guardas, se reemplaza.");
-  const item={file:file.name,st,ans,canvas:rectify(loc),note:notes.join(" "),saved:false,open:notes.length>0};
-  if(!notes.length){saveResult(e,st,ans);item.saved=true}
+  if(st&&cid&&getRes(e,cid,st))notes.push("Este estudiante ya tenía un resultado. Si guardas, se reemplaza.");
+  const item={file:file.name,cid,st,ans,canvas:rectify(loc),note:notes.join(" "),saved:false,open:notes.length>0};
+  if(!notes.length){saveResult(e,cid,st,ans);item.saved=true}
   return item;
 }
 document.addEventListener("click",ev=>{
@@ -518,25 +686,45 @@ document.addEventListener("click",ev=>{
     if(a==="backup"){download("Respaldo corrector.json",JSON.stringify(S));return}
     else if(a==="home"){V.view="home";V.queue=[];V.manual=null}
     else if(a==="openCourse"){V.view="course";V.id=v;scrollTo(0,0)}
-    else if(a==="openEval"){V.view="eval";V.id=v;V.tab=keyDone(S.evals[v])?"corregir":"pauta";V.queue=[];V.manual=null;scrollTo(0,0)}
+    else if(a==="openEval"){V.view="eval";V.id=v;V.tab=keyDone(S.evals[v])?"corregir":"pauta";V.queue=[];V.manual=null;V.filterCourse="all";scrollTo(0,0)}
     else if(a==="tab"){V.tab=v;V.manual=null}
     else if(a==="key"){e.key=setAns(e.key,+b.dataset.q,v);saveEval(e)}
-    else if(a.startsWith("fix")){const it=V.queue[+a.slice(3)];it.ans=setAns(it.ans,+b.dataset.q,v);if(it.saved&&it.st)saveResult(e,it.st,it.ans)}
+    else if(a.startsWith("fix")){const it=V.queue[+a.slice(3)];it.ans=setAns(it.ans,+b.dataset.q,v);if(it.saved&&it.st&&it.cid)saveResult(e,it.cid,it.st,it.ans)}
     else if(a==="toggle"){const it=V.queue[+v];it.open=!it.open}
     else if(a==="drop"){V.queue.splice(+v,1)}
-    else if(a==="save"){const it=V.queue[+v];saveResult(e,it.st,it.ans);it.saved=true;it.open=false;it.note="";toast("Resultado guardado")}
-    else if(a==="manual"){V.manual={st:+v,ans:e.results[v]?e.results[v].ans:"-".repeat(e.nq)};render();scrollTo(0,0);return}
+    else if(a==="save"){const it=V.queue[+v];saveResult(e,it.cid,it.st,it.ans);it.saved=true;it.open=false;it.note="";toast("Resultado guardado")}
+    else if(a==="manual"){
+      const [cid,stStr]=v.split(":"),st=+stStr,r=getRes(e,cid,st);
+      V.manual={cid,st,ans:r?r.ans:"-".repeat(e.nq)};render();scrollTo(0,0);return;
+    }
     else if(a==="man"){V.manual.ans=setAns(V.manual.ans,+b.dataset.q,v)}
-    else if(a==="manSave"){saveResult(e,V.manual.st,V.manual.ans);V.manual=null;toast("Resultado guardado")}
+    else if(a==="manSave"){saveResult(e,V.manual.cid,V.manual.st,V.manual.ans);V.manual=null;toast("Resultado guardado")}
     else if(a==="manCancel"){V.manual=null}
-    else if(a.startsWith("rmres:")){delete e.results[a.slice(6)];saveEval(e);V.queue=V.queue.filter(x=>x.st!==+a.slice(6))}
+    else if(a.startsWith("rmres:")){
+      const rk=a.slice(6), [cid,stStr]=rk.split(":");
+      delete e.results[rk];saveEval(e);
+      V.queue=V.queue.filter(x=>!(x.cid===cid&&x.st===+stStr));
+    }
     else if(a.startsWith("rmst:")){c.students=c.students.filter(s=>s.n!==+a.slice(5));saveCourse(c)}
     else if(a==="rmeval"){delete S.evals[e.id];put(e.id,null);V.view="home"}
-    else if(a==="rmcourse"){Object.values(S.evals).filter(x=>x.course===c.id).forEach(x=>{delete S.evals[x.id];put(x.id,null)});delete S.courses[c.id];put(c.id,null);V.view="home"}
+    else if(a==="rmcourse"){
+      Object.values(S.evals).forEach(x=>{
+        if(evalHasCourse(x,c.id)){
+          x.courses=x.courses.filter(id=>id!==c.id);
+          if(x.pesos)delete x.pesos[c.id];
+          if(!x.courses.length){delete S.evals[x.id];put(x.id,null)}
+          else saveEval(x);
+        }
+      });
+      delete S.courses[c.id];put(c.id,null);V.view="home";
+    }
     else if(a==="pdf"){
-      const co=courseOf(e),list=sorted(co).filter(s=>v==="all"||!e.results[s.n]);
-      if(!list.length){toast("Agrega estudiantes al curso primero.");return}
-      download("Hojas "+(e.title.replace(/[^\p{L}\p{N} _-]/gu,"")||"evaluacion")+".pdf",new Blob([makePDF(list.map(s=>({title:e.title,name:disp(co,s),course:co.name,code:code(e,s.n),ev:e.num,st:s.n,nq:e.nq})))]));return;
+      const ecs=filteredCourses(e);
+      const list=ecs.flatMap(co=>sorted(co).filter(s=>v==="all"||!getRes(e,co.id,s.n)).map(s=>({co,s})));
+      if(!list.length){toast("No hay hojas para generar en la selección actual.");return}
+      download("Hojas "+(e.title.replace(/[^\p{L}\p{N} _-]/gu,"")||"evaluacion")+".pdf",new Blob([makePDF(list.map(({co,s})=>({
+        title:e.title,name:disp(co,s),course:co.name,code:code(e,co.id,s.n),ev:e.num,st:encodeSt(e,co.id,s.n),nq:e.nq
+      })))]));return;
     }
     else if(a==="xlsx"){
       download("Notas "+(e.title.replace(/[^\p{L}\p{N} _-]/gu,"")||"evaluacion")+".xlsx",new Blob([makeXLSX(e)]));return;
@@ -544,23 +732,84 @@ document.addEventListener("click",ev=>{
   }
   render();
 });
+
 document.addEventListener("change",ev=>{
   const t=ev.target,k=t.dataset.change;if(!k)return;
   if(k==="order"){const c=S.courses[V.id];c.order=t.value;saveCourse(c);render();return}
-  if(k==="ecurso"){$("#ew").value=Math.min(10,libre(t.value));return}
-  if(k==="peso"){const e=S.evals[t.dataset.v],n=Number(t.value),max=libre(e.course,e.id);if(n>max&&n>peso(e)){t.value=peso(e);toast("Entre todas no pueden sumar más de 100 %. Para esta prueba hay hasta "+pct(max)+".");return}}
-  if(k==="peso"){const e=S.evals[t.dataset.v],n=Number(t.value);if(t.value!==""&&n>=0&&n<=100){e.peso=n;saveEval(e);render()}else{t.value=peso(e);toast("La ponderación debe estar entre 0 y 100.")}return}
+  if(k==="fcurso"){V.filterCourse=t.value;render();return}
+  if(k==="qpts"){
+    const e=S.evals[V.id],q=+t.dataset.q,val=Number(t.value);
+    if(t.value!==""&&val>=0&&val<=100){
+      e.pts[q]=Math.round(val*100)/100;
+      saveEval(e);render();
+    }else{
+      t.value=qPts(e,q);
+      toast("El puntaje debe ser 0 o mayor.");
+    }
+    return;
+  }
+  if(k==="evcourse"){
+    const e=S.evals[V.id],cid=t.dataset.cid;
+    if(t.checked){
+      if(!e.courses.includes(cid)){
+        e.courses.push(cid);
+        e.pesos=e.pesos||{};
+        e.pesos[cid]=Math.min(10,libre(cid,e.id));
+        saveEval(e);
+      }
+    }else{
+      if(e.courses.length<=1){
+        t.checked=true;
+        toast("La evaluación debe tener al menos un curso asignado.");
+        return;
+      }
+      e.courses=e.courses.filter(id=>id!==cid);
+      if(e.pesos)delete e.pesos[cid];
+      saveEval(e);
+    }
+    render();return;
+  }
+  if(k==="peso"){
+    const e=S.evals[t.dataset.v],cid=t.dataset.cid,n=Number(t.value),max=libre(cid,e.id);
+    if(n>max&&n>peso(e,cid)){
+      t.value=peso(e,cid);
+      toast("Entre todas no pueden sumar más de 100 %. Para este curso hay hasta "+pct(max)+".");
+      return;
+    }
+    if(t.value!==""&&n>=0&&n<=100){
+      e.pesos=e.pesos||{};
+      e.pesos[cid]=n;
+      saveEval(e);render();
+    }else{
+      t.value=peso(e,cid);
+      toast("La ponderación debe estar entre 0 y 100.");
+    }
+    return;
+  }
   if(k==="restore"){const f=t.files[0];t.value="";if(f)restore(f);return}
   if(k==="photo"){const f=[...t.files];t.value="";if(f.length&&!V.busy)handlePhotos(f)}
   else if(k==="exig"){const e=S.evals[V.id],n=Math.round(+t.value);if(n>=1&&n<=99){e.exig=n;saveEval(e)}else{t.value=e.exig;toast("La exigencia debe estar entre 1 y 99.")}}
-  else if(k==="who"){const it=V.queue[+t.dataset.v],e=S.evals[V.id];it.st=+t.value||null;if(it.st&&e.results[it.st])it.note="Este estudiante ya tenía un resultado. Si guardas, se reemplaza.";it.open=true;render()}
+  else if(k==="who"){
+    const it=V.queue[+t.dataset.v],e=S.evals[V.id];
+    if(t.value){
+      const [cid,stStr]=t.value.split(":");
+      it.cid=cid;it.st=+stStr||null;
+      if(it.st&&it.cid&&getRes(e,it.cid,it.st))it.note="Este estudiante ya tenía un resultado. Si guardas, se reemplaza.";
+    }else{it.cid=null;it.st=null}
+    it.open=true;render();
+  }
 });
+
 async function restore(file){
   try{
     const v=JSON.parse(await file.text()),ok=id=>/^[ce]_[a-z0-9]+$/.test(id);
     const cs=Object.values(v.courses).filter(c=>ok(c.id)&&Array.isArray(c.students)&&typeof c.name==="string");
-    const es=Object.values(v.evals).filter(e=>ok(e.id)&&[5,10,30].includes(e.nq)&&/^[ABCD-]+$/.test(e.key)&&Number.isInteger(e.num)&&Number.isInteger(e.exig)&&e.results&&(S.courses[e.course]||cs.some(c=>c.id===e.course)));
-    cs.forEach(c=>{S.courses[c.id]=c;saveCourse(c)});es.forEach(e=>{S.evals[e.id]=e;saveEval(e)});
+    cs.forEach(c=>{S.courses[c.id]=c;saveCourse(c)});
+    const es=Object.values(v.evals).filter(e=>{
+      const hasCourse=(Array.isArray(e.courses)&&e.courses.some(id=>S.courses[id]))||S.courses[e.course];
+      return ok(e.id)&&[5,10,30].includes(e.nq)&&/^[ABCD-]+$/.test(e.key)&&Number.isInteger(e.num)&&Number.isInteger(e.exig)&&e.results&&hasCourse;
+    });
+    es.forEach(e=>{normEval(e);S.evals[e.id]=e;saveEval(e)});
     toast("Respaldo restaurado");render();
   }catch(_){toast("Ese archivo no es un respaldo válido.")}
 }
@@ -573,11 +822,27 @@ document.addEventListener("submit",ev=>{
   else if(f==="course"){const c={id:"c_"+rid(),name:$("#cn").value.trim(),students:[],next:1,order:$("#co").value};addStudents(c,$("#cl").value);if(!c.name||!c.students.length)return;S.courses[c.id]=c;saveCourse(c);toast("Curso creado")}
   else if(f==="add"){const c=S.courses[V.id];addStudents(c,$("#al").value);saveCourse(c)}
   else if(f==="eval"){
+    const selected=[...document.querySelectorAll('input[name="ecourses"]:checked')].map(x=>x.value);
+    if(!selected.length){toast("Selecciona al menos un curso.");return}
     const used=new Set(Object.values(S.evals).map(e=>e.num));let num;do{num=1+Math.floor(Math.random()*4000)}while(used.has(num));
     const nq=+$("#en").value,title=$("#et").value.trim();if(!title)return;
-    const max=libre($("#ec").value);if(+$("#ew").value>max){toast(max?"A este curso le queda "+pct(max)+" de ponderación. Ingresa ese valor o menos.":"Las ponderaciones de este curso ya suman 100 %. Pon 0 o baja otra prueba en «Ver lista».");return}
-    const e={id:"e_"+rid(),num,title,course:$("#ec").value,nq,key:"-".repeat(nq),exig:60,peso:+$("#ew").value,results:{},created:Date.now()};
-    S.evals[e.id]=e;saveEval(e);V.view="eval";V.id=e.id;V.tab="pauta";V.queue=[];V.manual=null;scrollTo(0,0);
+    const wVal=+$("#ew").value;
+    const pesos={};
+    selected.forEach(cid=>{pesos[cid]=Math.min(wVal,libre(cid))});
+    const e={
+      id:"e_"+rid(),
+      num,
+      title,
+      courses:selected,
+      nq,
+      key:"-".repeat(nq),
+      pts:Array(nq).fill(1),
+      exig:60,
+      pesos,
+      results:{},
+      created:Date.now()
+    };
+    S.evals[e.id]=e;saveEval(e);V.view="eval";V.id=e.id;V.tab="pauta";V.queue=[];V.manual=null;V.filterCourse="all";scrollTo(0,0);
   }
   render();
 });
