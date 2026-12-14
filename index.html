@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Corrector">
+<title>Corrector de pruebas</title>
+<style>:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<style>
+/* una columna pensada para el celular: cabecera, contenido en secciones */
+:root{--bg:#f3f5f7;--card:#fff;--fg:#17212b;--mut:#5d6b78;--line:#d6dde4;--acc:#1d5fa7;--accfg:#fff;--ok:#197a4b;--bad:#b3322b;--warn:#8a5b00;--warnbg:#fdf0cf;--f:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11171d;--card:#1a232c;--fg:#e8eef3;--mut:#9aabb9;--line:#2e3c49;--acc:#72b0f0;--accfg:#08213a;--ok:#5fd19a;--bad:#ff8b81;--warn:#ffd36b;--warnbg:#3a2f10;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11171d;--card:#1a232c;--fg:#e8eef3;--mut:#9aabb9;--line:#2e3c49;--acc:#72b0f0;--accfg:#08213a;--ok:#5fd19a;--bad:#ff8b81;--warn:#ffd36b;--warnbg:#3a2f10;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--f)}
+main{max-width:640px;margin:0 auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.1rem;margin:22px 0 8px}p{margin:8px 0}
+.mut{color:var(--mut);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0;min-width:0}
+button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:9px 14px;cursor:pointer;display:inline-block}
+button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+button.link{border:0;background:none;color:var(--acc);padding:4px 0}
+button.danger{color:var(--bad)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
+label{display:block;font-size:.9rem;color:var(--mut);margin:8px 0 3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sp{justify-content:space-between}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:12px 0}
+.tabs button{padding:8px 2px;font-size:.9rem}
+.tabs button[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+ul{list-style:none;margin:0;padding:0}
+li.it{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+li.it:last-child{border:0}li.it>div{min-width:0;overflow-wrap:anywhere}
+.q{display:flex;align-items:center;gap:6px;padding:4px 0}
+.q b{width:2.2em;font-variant-numeric:tabular-nums}
+.q button{width:42px;height:38px;padding:0;border-radius:19px}
+.q button.sel{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
+.q button.good{background:var(--ok);border-color:var(--ok);color:var(--card)}
+.q button.wrong{background:var(--bad);border-color:var(--bad);color:var(--card)}
+.q button.key{border:2px solid var(--ok)}
+.tag{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.tag.pend{background:var(--warnbg);color:var(--warn)}
+.g{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
+.g.r{color:var(--bad)}.g.a{color:var(--acc)}
+.note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:.92rem}
+canvas{max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;flex:1}
+.bar i{display:block;height:100%;background:var(--acc)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:8px;max-width:90%;z-index:20}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+</head>
+<body>
+<main><div id="app"><p class="mut">Cargando tus cursos…</p></div></main>
+<div id="toast" hidden role="status"></div>
+<script>
+"use strict";
+/* ---------- Geometría de la hoja (mm, media carta) ---------- */
+const SW=139.7,SH=215.9,FS=8;
+const FID=[[12,12],[127.7,12],[127.7,203.9],[12,203.9]];
+const LET="ABCD";
+function codeCell(i){return [(SW-14*6)/2+3+(i%14)*6, 49+Math.floor(i/14)*6]}
+function bubble(q,a,nq){
+  if(nq<=10) return [60+a*9, 70+q*8.4];
+  return [(q<15?32:88)+a*9, 70+(q%15)*8.4];
+}
+function crc6(v){let c=0x2b;for(let i=21;i>=0;i--){const b=((v>>>i)&1)^((c>>5)&1);c=(c<<1)&63;if(b)c^=0x03}return c}
+function codeBits(ev,st){const v=(ev<<10)|st;const all=v*64+crc6(v);return Array.from({length:28},(_,i)=>Math.floor(all/2**(27-i))%2)}
+function decodeBits(b){let all=0;for(const x of b)all=all*2+x;const c=all%64,v=Math.floor(all/64);if(crc6(v)!==c)return null;return {ev:v>>>10,st:v&1023}}
+
+/* ---------- PDF ---------- */
+function makePDF(sheets){
+  const K=72/25.4,PW=279.4*K,PH=215.9*K,f=n=>n.toFixed(2);
+  const txt=s=>[...String(s)].map(ch=>{const c=ch.charCodeAt(0);if("()\\".includes(ch))return "\\"+ch;if(c>=32&&c<127)return ch;if(c>=160&&c<256)return "\\"+c.toString(8);return "?"}).join("");
+  const pages=[];
+  for(let p=0;p<sheets.length;p+=2){
+    let s="0.7 G 0.5 w [4 4] 0 d "+f(PW/2)+" 0 m "+f(PW/2)+" "+f(PH)+" l S [] 0 d\n";
+    sheets.slice(p,p+2).forEach((sh,side)=>{
+      const X=x=>(x+side*SW)*K, Y=y=>PH-y*K;
+      const box=(cx,cy,w,fill)=>{s+=(fill?"0 g ":"0.78 G 0.4 w ")+f(X(cx-w/2))+" "+f(Y(cy+w/2))+" "+f(w*K)+" "+f(w*K)+" re "+(fill?"f":"S")+"\n"};
+      const text=(x,y,t,size,bold,gray,center)=>{const wx=center?X(x)-size*0.34:X(x);s+="BT /"+(bold?"F2":"F1")+" "+size+" Tf "+(gray||0)+" g "+f(wx)+" "+f(Y(y))+" Td ("+txt(t)+") Tj ET\n"};
+      const circle=(cx,cy,r)=>{const x=X(cx),y=Y(cy),R=r*K,k=R*0.5523;s+="0.25 G 0.8 w "+[f(x+R),f(y),"m",f(x+R),f(y+k),f(x+k),f(y+R),f(x),f(y+R),"c",f(x-k),f(y+R),f(x-R),f(y+k),f(x-R),f(y),"c",f(x-R),f(y-k),f(x-k),f(y-R),f(x),f(y-R),"c",f(x+k),f(y-R),f(x+R),f(y-k),f(x+R),f(y),"c S"].join(" ")+"\n"};
+      FID.forEach(c=>box(c[0],c[1],FS,true));
+      text(22,22,sh.title.slice(0,40),11,true);
+      text(22,31,sh.name.slice(0,42),13,true);
+      text(22,37,sh.course.slice(0,30)+"   Código: "+sh.code,9);
+      text(22,43,"Rellena por completo un solo círculo con lápiz oscuro.",8);
+      codeBits(sh.ev,sh.st).forEach((b,i)=>{const c=codeCell(i);box(c[0],c[1],4.5,!!b)});
+      for(let q=0;q<sh.nq;q++){
+        const a0=bubble(q,0,sh.nq);text(a0[0]-10,a0[1]+1.3,q+1+".",10,true);
+        for(let a=0;a<4;a++){const c=bubble(q,a,sh.nq);circle(c[0],c[1],3);text(c[0],c[1]+1.1,LET[a],8,false,0.72,true)}
+      }
+    });
+    pages.push(s);
+  }
+  const o=[];const n=pages.length;
+  o[0]="<</Type/Catalog/Pages 2 0 R>>";
+  o[1]="<</Type/Pages/Count "+n+"/Kids["+pages.map((_,i)=>(5+i*2)+" 0 R").join(" ")+"]>>";
+  o[2]="<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>";
+  o[3]="<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>";
+  pages.forEach((s,i)=>{o.push("<</Type/Page/Parent 2 0 R/MediaBox[0 0 "+f(PW)+" "+f(PH)+"]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents "+(6+i*2)+" 0 R>>");o.push("<</Length "+s.length+">>\nstream\n"+s+"endstream")});
+  let out="%PDF-1.4\n";const off=[];
+  o.forEach((b,i)=>{off.push(out.length);out+=(i+1)+" 0 obj\n"+b+"\nendobj\n"});
+  const x=out.length;
+  out+="xref\n0 "+(o.length+1)+"\n0000000000 65535 f \n"+off.map(v=>String(v).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<</Size "+(o.length+1)+"/Root 1 0 R>>\nstartxref\n"+x+"\n%%EOF";
+  return Uint8Array.from(out,c=>c.charCodeAt(0)&255);
+}
+
+/* ---------- Lectura de la foto ---------- */
+function toGray(img){
+  const k=Math.min(1,1600/Math.max(img.width,img.height)),w=Math.round(img.width*k),h=Math.round(img.height*k);
+  const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d",{willReadFrequently:true});
+  x.drawImage(img,0,0,w,h);const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h);
+  for(let i=0;i<w*h;i++)g[i]=(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  return {g,w,h};
+}
+function squares({g,w,h}){
+  const I=new Float64Array((w+1)*(h+1));
+  for(let y=0;y<h;y++){let r=0;for(let x=0;x<w;x++){r+=g[y*w+x];I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+r}}
+  const R=Math.round(Math.max(w,h)/14),bin=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const x0=Math.max(0,x-R),x1=Math.min(w,x+R+1),y0=Math.max(0,y-R),y1=Math.min(h,y+R+1);
+    const m=(I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0])/((x1-x0)*(y1-y0));
+    bin[y*w+x]=g[y*w+x]<m*0.68?1:0;
+  }
+  const st=new Int32Array(w*h),out=[];
+  for(let i=0;i<w*h;i++){
+    if(bin[i]!==1)continue;
+    let top=0,area=0,sx=0,sy=0,a=w,b=0,c=h,d=0;st[top++]=i;bin[i]=2;
+    while(top){
+      const p=st[--top],x=p%w,y=(p-x)/w;area++;sx+=x;sy+=y;
+      if(x<a)a=x;if(x>b)b=x;if(y<c)c=y;if(y>d)d=y;
+      if(x>0&&bin[p-1]===1){bin[p-1]=2;st[top++]=p-1}
+      if(x<w-1&&bin[p+1]===1){bin[p+1]=2;st[top++]=p+1}
+      if(y>0&&bin[p-w]===1){bin[p-w]=2;st[top++]=p-w}
+      if(y<h-1&&bin[p+w]===1){bin[p+w]=2;st[top++]=p+w}
+    }
+    const bw=b-a+1,bh=d-c+1;
+    if(area<60||a===0||c===0||b===w-1||d===h-1)continue;
+    if(bw/bh<0.55||bw/bh>1.8||area/(bw*bh)<0.55)continue;
+    out.push({x:sx/area,y:sy/area,area});
+  }
+  return out.sort((p,q)=>q.area-p.area).slice(0,40);
+}
+function findCorners(list){
+  const D=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y),n=list.length;let best=null,score=0;
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+    if(list[i].area>list[j].area*2.6)continue;
+    for(let k=j+1;k<n;k++){if(list[i].area>list[k].area*2.6)continue;
+    for(let l=k+1;l<n;l++){
+      if(list[i].area>list[l].area*2.6)continue;
+      const q=[list[i],list[j],list[k],list[l]];
+      const cx=(q[0].x+q[1].x+q[2].x+q[3].x)/4,cy=(q[0].y+q[1].y+q[2].y+q[3].y)/4;
+      q.sort((a,b)=>Math.atan2(a.y-cy,a.x-cx)-Math.atan2(b.y-cy,b.x-cx));
+      let A=0;for(let t=0;t<4;t++){const a=q[t],b=q[(t+1)%4];A+=a.x*b.y-b.x*a.y}A=Math.abs(A)/2;
+      if(A<=score)continue;
+      const s=[D(q[0],q[1]),D(q[1],q[2]),D(q[2],q[3]),D(q[3],q[0])];
+      if(s[0]/s[2]<0.75||s[0]/s[2]>1.33||s[1]/s[3]<0.75||s[1]/s[3]>1.33)continue;
+      let as=(s[1]+s[3])/(s[0]+s[2]);if(as<1)as=1/as;
+      if(as<1.25||as>2.2)continue;
+      const rel=q.reduce((t,p)=>t+p.area,0)/4/A;
+      if(rel<0.0015||rel>0.0056)continue;
+      best=q;score=A;
+    }}
+  }
+  return best;
+}
+function homography(src,dst){
+  const M=[];
+  for(let i=0;i<4;i++){const [x,y]=src[i],[u,v]=dst[i];M.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])}
+  for(let c=0;c<8;c++){
+    let p=c;for(let r=c+1;r<8;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];
+    for(let r=0;r<8;r++){if(r===c)continue;const f=M[r][c]/M[c][c];for(let k=c;k<9;k++)M[r][k]-=f*M[c][k]}
+  }
+  const h=M.map((r,i)=>r[8]/r[i]);
+  return (x,y)=>{const z=h[6]*x+h[7]*y+1;return [(h[0]*x+h[1]*y+h[2])/z,(h[3]*x+h[4]*y+h[5])/z]};
+}
+function px(im,H,x,y){const [u,v]=H(x,y),a=Math.round(u),b=Math.round(v);return (a<0||b<0||a>=im.w||b>=im.h)?255:im.g[b*im.w+a]}
+function paperAt(im,H,cx,cy,r){
+  const v=[];for(let t=0;t<24;t++){const a=t*Math.PI/12;v.push(px(im,H,cx+Math.cos(a)*r,cy+Math.sin(a)*r))}
+  v.sort((a,b)=>a-b);return v[18];
+}
+function fillAt(im,H,cx,cy,r,paper){
+  let d=0,n=0;const s=r/5;
+  for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++){if(i*i+j*j>25)continue;n++;if(px(im,H,cx+i*s,cy+j*s)<paper*0.68)d++}
+  return d/n;
+}
+function classify(f){
+  const marked=f.filter(v=>v>=0.45).length,some=f.filter(v=>v>=0.22).length,max=f.indexOf(Math.max(...f));
+  if(some===0)return {a:"-",flag:false};
+  if(marked===1&&some===1)return {a:LET[max],flag:false};
+  if(marked>=2)return {a:"*",flag:true};
+  return {a:LET[max],flag:true};
+}
+function locate(img){
+  const im=toGray(img),q=findCorners(squares(im));
+  if(!q)return null;
+  const pts=q.map(p=>[p.x,p.y]);
+  let start=0;pts.forEach((p,i)=>{if(p[0]+p[1]<pts[start][0]+pts[start][1])start=i});
+  let fallback=null;
+  for(let k=0;k<4;k++){
+    const dst=[0,1,2,3].map(i=>pts[(start+k+i)%4]),H=homography(FID,dst);
+    const bits=[];for(let i=0;i<28;i++){const [x,y]=codeCell(i);bits.push(fillAt(im,H,x,y,1.6,paperAt(im,H,x,y,3.4))>0.5?1:0)}
+    const code=decodeBits(bits);
+    if(code&&code.ev>0&&code.st>0)return {im,H,code};
+    const top=Math.hypot(dst[0][0]-dst[1][0],dst[0][1]-dst[1][1]),side=Math.hypot(dst[1][0]-dst[2][0],dst[1][1]-dst[2][1]);
+    if(!fallback&&side>top)fallback={im,H,code:null};
+  }
+  return fallback;
+}
+function readAnswers(loc,nq){
+  const out=[];
+  for(let q=0;q<nq;q++){
+    const f=[0,1,2,3].map(a=>{const [x,y]=bubble(q,a,nq);return fillAt(loc.im,loc.H,x,y,2.2,paperAt(loc.im,loc.H,x,y,4.3))});
+    out.push(classify(f));
+  }
+  return out;
+}
+function rectify({im,H}){
+  const k=3,c=document.createElement("canvas");c.width=Math.round(SW*k);c.height=Math.round(SH*k);
+  const x=c.getContext("2d"),d=x.createImageData(c.width,c.height);
+  for(let j=0;j<c.height;j++)for(let i=0;i<c.width;i++){const v=px(im,H,i/k,j/k),p=(j*c.width+i)*4;d.data[p]=d.data[p+1]=d.data[p+2]=v;d.data[p+3]=255}
+  x.putImageData(d,0,0);return c;
+}
+
+/* ---------- Puntaje y nota (escala 1,0 a 7,0) ---------- */
+function score(ev,ans){let n=0;for(let i=0;i<ev.nq;i++)if(ans[i]===ev.key[i])n++;return n}
+function grade(pts,max,ex){const p=pts/max,e=ex/100;return Math.round((p>=e?4+3*(p-e)/(1-e):1+3*p/e)*10+1e-9)/10}
+const fg=g=>g.toFixed(1).replace(".",",");
+
+/* ---------- Datos ---------- */
+const S={courses:{},evals:{}};
+let db=null,uid=null,downloads=null,where="";
+const chains={};
+function localSave(){try{localStorage.setItem("corrector",JSON.stringify(S));return true}catch(e){return false}}
+function put(id,doc){
+  if(!db){if(!localSave())toast("No se pudo guardar en este navegador.");return Promise.resolve()}
+  const body=doc?JSON.parse(JSON.stringify(doc)):null;
+  chains[id]=(chains[id]||Promise.resolve()).then(()=>{const r=db.collection("data/users/"+uid).doc(id);return body?r.set(body):r.delete()})
+   .catch(()=>toast("No se pudo guardar el último cambio. Revisa tu conexión y repítelo."));
+  return chains[id];
+}
+const saveCourse=c=>put(c.id,c), saveEval=e=>put(e.id,e);
+async function boot(){
+  try{
+    const cl=window.claude;
+    if(!cl){
+      downloads={save:async({filename,data})=>{
+        const type=filename.endsWith(".pdf")?"application/pdf":filename.endsWith(".csv")?"text/csv;charset=utf-8":"application/json";
+        const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type}));a.download=filename;
+        document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      }};
+      if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+    }
+    if(cl){
+      cl.use("downloads").then(d=>{downloads=d;if(V.tab==="hojas"||V.tab==="resultados")render()});
+      const [d,u]=await Promise.all([cl.use("db"),cl.use("user")]);
+      const id=u?await u.id():null;
+      if(d&&id){
+        const snap=await Promise.race([d.collection("data/users/"+id).get(),new Promise((_,no)=>setTimeout(no,12000))]);
+        db=d;uid=id;
+        snap.docs.forEach(x=>{const v=JSON.parse(JSON.stringify(x.data()));if(x.id[0]==="c")S.courses[x.id]=v;else if(x.id[0]==="e"){v.results=v.results||{};S.evals[x.id]=v}});
+        where="Tus datos se guardan en tu cuenta y solo tú los ves.";
+      }
+    }
+  }catch(e){where="No se pudo conectar con tus datos guardados. "}
+  if(!db){
+    try{const v=JSON.parse(localStorage.getItem("corrector")||"null");if(v){Object.assign(S.courses,v.courses);Object.assign(S.evals,v.evals)}}catch(e){}
+    where+="Los datos se guardan solo en este teléfono o computador. Descarga un respaldo de vez en cuando.";
+  }
+  render();
+}
+
+/* ---------- Interfaz ---------- */
+const V={view:"home",id:null,tab:"pauta",queue:[],busy:"",confirm:null,manual:null};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const rid=()=>Math.random().toString(36).slice(2,9);
+let tt;function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,3500)}
+const code=(ev,n)=>ev.num+"-"+String(n).padStart(3,"0");
+const courseOf=ev=>S.courses[ev.course];
+const sorted=c=>[...c.students].sort((a,b)=>a.name.localeCompare(b.name,"es"));
+const student=(ev,n)=>courseOf(ev).students.find(s=>s.n===n);
+const keyDone=ev=>ev.key.length===ev.nq&&!ev.key.includes("-");
+const del=(what,label)=>V.confirm===what?`<button class="danger" data-act="${what}">Sí, borrar</button> <button data-act="cancel">No</button>`:`<button class="link danger" data-act="ask" data-v="${what}">${label}</button>`;
+
+function render(){
+  const el=$("#app");
+  if(V.view==="course"&&S.courses[V.id])el.innerHTML=vCourse(S.courses[V.id]);
+  else if(V.view==="eval"&&S.evals[V.id])el.innerHTML=vEval(S.evals[V.id]);
+  else el.innerHTML=vHome();
+  if(V.view==="eval"&&V.tab==="corregir")V.queue.forEach((it,i)=>{const h=document.getElementById("img"+i);if(h&&it.canvas)h.appendChild(it.canvas)});
+}
+function vHome(){
+  const cs=Object.values(S.courses),es=Object.values(S.evals).sort((a,b)=>b.created-a.created);
+  return `<h1>Corrector de pruebas</h1><p class="mut">${esc(where)}</p>
+  <h2>Evaluaciones</h2><div class="card">${es.length?`<ul>${es.map(e=>{const c=courseOf(e),done=c.students.filter(s=>e.results[s.n]).length;return `<li class="it"><div><b>${esc(e.title)}</b><div class="mut">${esc(c.name)} · ${e.nq} preguntas · ${done} de ${c.students.length} revisadas</div></div><button data-act="openEval" data-v="${e.id}">Abrir</button></li>`}).join("")}</ul>`:`<p class="mut">Aquí aparecerán tus pruebas. ${cs.length?"Crea la primera abajo.":"Primero crea un curso con su lista."}</p>`}</div>
+  ${cs.length?`<form class="card" data-form="eval"><b>Nueva evaluación</b>
+   <label for="et">Nombre</label><input id="et" required maxlength="40" placeholder="Ej.: Control de fracciones">
+   <label for="ec">Curso</label><select id="ec">${cs.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
+   <label for="en">Cantidad de preguntas</label><select id="en"><option>5</option><option selected>10</option><option>30</option></select>
+   <p><button class="pri">Crear evaluación</button></p></form>`:""}
+  <h2>Cursos</h2>${cs.length?`<div class="card"><ul>${cs.map(c=>`<li class="it"><div><b>${esc(c.name)}</b><div class="mut">${c.students.length} estudiantes</div></div><button data-act="openCourse" data-v="${c.id}">Ver lista</button></li>`).join("")}</ul></div>`:""}
+  <form class="card" data-form="course"><b>Nuevo curso</b>
+   <label for="cn">Nombre del curso</label><input id="cn" required maxlength="30" placeholder="Ej.: 1° Medio B">
+   <label for="cl">Lista de estudiantes, uno por línea</label><textarea id="cl" rows="6" required placeholder="Pega aquí los nombres"></textarea>
+   <p><button class="pri">Crear curso</button></p></form>
+  <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
+  <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>`;
+}
+function vCourse(c){
+  return `<button class="link" data-act="home">← Inicio</button><h1>${esc(c.name)}</h1>
+  <div class="card"><ul>${sorted(c).map(s=>`<li class="it"><div>${esc(s.name)}</div>${del("rmst:"+s.n,"Quitar")}</li>`).join("")||"<li class='mut'>Sin estudiantes.</li>"}</ul></div>
+  <form class="card" data-form="add"><label for="al">Agregar estudiantes, uno por línea</label><textarea id="al" rows="3" required></textarea><p><button class="pri">Agregar</button></p></form>
+  <p>${del("rmcourse","Borrar curso y sus evaluaciones")}</p>`;
+}
+function vEval(e){
+  const c=courseOf(e),tabs=[["pauta","Pauta"],["hojas","Hojas"],["corregir","Corregir"],["resultados","Resultados"]];
+  return `<button class="link" data-act="home">← Inicio</button><h1>${esc(e.title)}</h1><div class="mut">${esc(c.name)} · ${e.nq} preguntas</div>
+  <div class="tabs" role="tablist">${tabs.map(t=>`<button role="tab" aria-selected="${V.tab===t[0]}" data-act="tab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
+  ${({pauta:vKey,hojas:vSheets,corregir:vScan,resultados:vResults})[V.tab](e)}`;
+}
+function qrows(n,ans,act,key){
+  return Array.from({length:n},(_,q)=>`<div class="q"><b>${q+1}.</b>${[...LET].map(l=>{let k="";if(ans[q]===l)k=key?(key[q]===l?"good":"wrong"):"sel";else if(key&&key[q]===l)k="key";return `<button type="button" class="${k}" aria-pressed="${ans[q]===l}" data-act="${act}" data-q="${q}" data-v="${l}">${l}</button>`}).join("")}${key&&(ans[q]==="-"||ans[q]==="*")?`<span class="mut">${ans[q]==="-"?"en blanco":"doble"}</span>`:""}</div>`).join("");
+}
+function vKey(e){
+  return `<div class="card">${qrows(e.nq,e.key,"key")}</div>
+  <div class="card"><label for="ex">Exigencia para la nota 4,0 (%)</label><input id="ex" type="number" min="1" max="99" value="${e.exig}" data-change="exig">
+  <p class="mut">Los cambios se guardan solos y las notas se recalculan.</p></div>
+  ${keyDone(e)?`<p><button class="pri" data-act="tab" data-v="hojas">Seguir: hojas de respuesta</button></p>`:`<p class="note">Marca la alternativa correcta de las ${e.nq} preguntas.</p>`}
+  <p>${del("rmeval","Borrar evaluación")}</p>`;
+}
+function vSheets(e){
+  const c=courseOf(e),pend=c.students.filter(s=>!e.results[s.n]).length;
+  return `<div class="card"><p>Cada hoja trae el nombre y el código del estudiante. Salen dos por página carta: imprime y corta por la línea punteada.</p>
+  ${downloads?`<div class="row"><button class="pri" data-act="pdf" data-v="all">Descargar PDF del curso (${c.students.length})</button>${pend&&pend<c.students.length?`<button data-act="pdf" data-v="pend">Solo pendientes (${pend})</button>`:""}</div>`:`<p class="note">La descarga no está disponible en esta vista. Abre la página desde claude.ai en un navegador.</p>`}</div>
+  <div class="card"><ul>${sorted(c).map(s=>`<li class="it"><div>${esc(s.name)}</div><span class="mut">${code(e,s.n)}</span></li>`).join("")}</ul></div>`;
+}
+function vScan(e){
+  if(!keyDone(e))return `<p class="note">Antes de corregir, completa la pauta.</p><button data-act="tab" data-v="pauta">Ir a la pauta</button>`;
+  return `<div class="card"><div class="row"><label class="btn pri" style="margin:0;color:var(--accfg)">Tomar foto<input type="file" accept="image/*" capture="environment" data-change="photo"></label>
+  <label class="btn" style="margin:0;color:var(--fg)">Elegir varias fotos<input type="file" accept="image/*" multiple data-change="photo"></label></div>
+  <p class="mut">Una hoja por foto, con los 4 cuadrados negros visibles, buena luz y sin sombras.</p>${V.busy?`<p role="status"><b>${esc(V.busy)}</b></p>`:""}</div>
+  ${V.queue.map((it,i)=>vItem(e,it,i)).join("")}`;
+}
+function vItem(e,it,i){
+  if(it.error)return `<div class="card"><p class="note">${esc(it.file)}: ${esc(it.error)}</p><button data-act="drop" data-v="${i}">Descartar</button></div>`;
+  const s=it.st?student(e,it.st):null,p=score(e,it.ans),g=grade(p,e.nq,e.exig);
+  return `<div class="card"><div class="row sp"><b>${s?esc(s.name):"Estudiante sin identificar"}</b><span class="g ${g<4?"r":"a"}">${fg(g)}</span></div>
+  <div class="mut">${p} de ${e.nq} correctas · ${it.saved?"Guardado":"Sin guardar"}</div>
+  ${it.note?`<p class="note">${esc(it.note)}</p>`:""}
+  ${!it.manual&&!it.st?`<label for="who${i}">¿De quién es esta hoja?</label><select id="who${i}" data-change="who" data-v="${i}"><option value="">Elige un estudiante</option>${sorted(courseOf(e)).map(x=>`<option value="${x.n}">${esc(x.name)}</option>`).join("")}</select>`:""}
+  ${it.open?`<div id="img${i}"></div>${qrows(e.nq,it.ans,"fix"+i,e.key)}<p class="row">${it.saved?"":`<button class="pri" data-act="save" data-v="${i}" ${it.st?"":"disabled"}>Guardar resultado</button>`}<button data-act="toggle" data-v="${i}">Cerrar detalle</button>${it.saved?"":`<button data-act="drop" data-v="${i}">Descartar</button>`}</p>`:`<p><button data-act="toggle" data-v="${i}">Ver y corregir respuestas</button></p>`}</div>`;
+}
+function vResults(e){
+  const c=courseOf(e),list=sorted(c),done=list.filter(s=>e.results[s.n]),pend=list.filter(s=>!e.results[s.n]);
+  if(!keyDone(e))return `<p class="note">Completa la pauta para calcular las notas.</p>`;
+  const gs=done.map(s=>grade(score(e,e.results[s.n].ans),e.nq,e.exig));
+  let html=`<div class="card"><b>${done.length}</b> revisadas · <b>${pend.length}</b> pendientes${gs.length?` · promedio <b>${fg(Math.round(gs.reduce((a,b)=>a+b,0)/gs.length*10)/10)}</b>`:""}</div>`;
+  if(V.manual)html+=`<div class="card"><b>${esc((student(e,V.manual.st)||{}).name||"")}</b>${qrows(e.nq,V.manual.ans,"man")}<p class="row"><button class="pri" data-act="manSave">Guardar resultado</button><button data-act="manCancel">Cancelar</button></p></div>`;
+  html+=`<div class="card"><ul>${list.map(s=>{const r=e.results[s.n];if(!r)return `<li class="it"><div>${esc(s.name)}<div><span class="tag pend">Pendiente</span></div></div><button class="link" data-act="manual" data-v="${s.n}">Ingresar a mano</button></li>`;const p=score(e,r.ans),g=grade(p,e.nq,e.exig);return `<li class="it"><div>${esc(s.name)}<div class="mut">${p}/${e.nq} · <button class="link" data-act="manual" data-v="${s.n}">Editar</button> · ${del("rmres:"+s.n,"Volver a pendiente")}</div></div><span class="g ${g<4?"r":"a"}">${fg(g)}</span></li>`}).join("")}</ul></div>`;
+  if(done.length){
+    html+=`<h2>Aciertos por pregunta</h2><div class="card">${Array.from({length:e.nq},(_,q)=>{const pc=Math.round(100*done.filter(s=>e.results[s.n].ans[q]===e.key[q]).length/done.length);return `<div class="q"><b>${q+1}.</b><div class="bar"><i style="width:${pc}%"></i></div><span class="mut" style="width:3.2em;text-align:right">${pc}%</span></div>`}).join("")}</div>`;
+  }
+  if(downloads)html+=`<p><button class="pri" data-act="csv">Descargar lista para Excel</button></p>`;
+  return html;
+}
+
+/* ---------- Acciones ---------- */
+function setAns(str,q,l){const a=[...str];a[q]=a[q]===l?"-":l;return a.join("")}
+function saveResult(e,st,ans){e.results[st]={ans,at:Date.now()};saveEval(e)}
+async function download(filename,data){
+  try{await downloads.save({filename,data})}catch(err){if(err.code!=="declined")toast("No se pudo descargar el archivo.")}
+}
+async function handlePhotos(files){
+  const e=S.evals[V.id];let i=0;
+  for(const file of files){
+    V.busy=`Leyendo foto ${++i} de ${files.length}…`;render();
+    await new Promise(r=>setTimeout(r,30));
+    V.queue.unshift(await processFile(e,file));
+  }
+  V.busy="";if(V.view==="eval")render();
+}
+async function processFile(e,file){
+  const bad=error=>({file:file.name,error});
+  let img;const url=URL.createObjectURL(file);
+  try{img=new Image();img.src=url;await img.decode()}catch(_){return bad("no se pudo abrir la imagen.")}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  const loc=locate(img);
+  if(!loc)return bad("no encontré los 4 cuadrados negros. Toma la foto de nuevo, con la hoja completa y bien iluminada.");
+  let st=null;const notes=[];
+  if(loc.code){
+    if(loc.code.ev!==e.num){const o=Object.values(S.evals).find(x=>x.num===loc.code.ev);return bad(o?`esta hoja es de «${o.title}». Corrígela desde esa evaluación.`:"esta hoja es de otra evaluación.")}
+    if(student(e,loc.code.st))st=loc.code.st;else notes.push("El estudiante de esta hoja ya no está en la lista.");
+  }else notes.push("No pude leer el código. Elige al estudiante y revisa las respuestas.");
+  const read=readAnswers(loc,e.nq),ans=read.map(r=>r.a).join(""),doubt=read.map((r,q)=>r.flag?q+1:0).filter(Boolean);
+  if(doubt.length)notes.push("Revisa la marca en la pregunta "+doubt.join(", ")+".");
+  if(st&&e.results[st])notes.push("Este estudiante ya tenía un resultado. Si guardas, se reemplaza.");
+  const item={file:file.name,st,ans,canvas:rectify(loc),note:notes.join(" "),saved:false,open:notes.length>0};
+  if(!notes.length){saveResult(e,st,ans);item.saved=true}
+  return item;
+}
+document.addEventListener("click",ev=>{
+  const b=ev.target.closest("[data-act]");if(!b)return;
+  const a=b.dataset.act,v=b.dataset.v,e=S.evals[V.id],c=S.courses[V.id];
+  if(a==="ask"){V.confirm=v}
+  else{
+    V.confirm=null;
+    if(a==="backup"){download("Respaldo corrector.json",JSON.stringify(S));return}
+    else if(a==="home"){V.view="home";V.queue=[];V.manual=null}
+    else if(a==="openCourse"){V.view="course";V.id=v;scrollTo(0,0)}
+    else if(a==="openEval"){V.view="eval";V.id=v;V.tab=keyDone(S.evals[v])?"corregir":"pauta";V.queue=[];V.manual=null;scrollTo(0,0)}
+    else if(a==="tab"){V.tab=v;V.manual=null}
+    else if(a==="key"){e.key=setAns(e.key,+b.dataset.q,v);saveEval(e)}
+    else if(a.startsWith("fix")){const it=V.queue[+a.slice(3)];it.ans=setAns(it.ans,+b.dataset.q,v);if(it.saved&&it.st)saveResult(e,it.st,it.ans)}
+    else if(a==="toggle"){const it=V.queue[+v];it.open=!it.open}
+    else if(a==="drop"){V.queue.splice(+v,1)}
+    else if(a==="save"){const it=V.queue[+v];saveResult(e,it.st,it.ans);it.saved=true;it.open=false;it.note="";toast("Resultado guardado")}
+    else if(a==="manual"){V.manual={st:+v,ans:e.results[v]?e.results[v].ans:"-".repeat(e.nq)};render();scrollTo(0,0);return}
+    else if(a==="man"){V.manual.ans=setAns(V.manual.ans,+b.dataset.q,v)}
+    else if(a==="manSave"){saveResult(e,V.manual.st,V.manual.ans);V.manual=null;toast("Resultado guardado")}
+    else if(a==="manCancel"){V.manual=null}
+    else if(a.startsWith("rmres:")){delete e.results[a.slice(6)];saveEval(e);V.queue=V.queue.filter(x=>x.st!==+a.slice(6))}
+    else if(a.startsWith("rmst:")){c.students=c.students.filter(s=>s.n!==+a.slice(5));saveCourse(c)}
+    else if(a==="rmeval"){delete S.evals[e.id];put(e.id,null);V.view="home"}
+    else if(a==="rmcourse"){Object.values(S.evals).filter(x=>x.course===c.id).forEach(x=>{delete S.evals[x.id];put(x.id,null)});delete S.courses[c.id];put(c.id,null);V.view="home"}
+    else if(a==="pdf"){
+      const co=courseOf(e),list=sorted(co).filter(s=>v==="all"||!e.results[s.n]);
+      if(!list.length){toast("Agrega estudiantes al curso primero.");return}
+      download("Hojas "+(e.title.replace(/[^\p{L}\p{N} _-]/gu,"")||"evaluacion")+".pdf",new Blob([makePDF(list.map(s=>({title:e.title,name:s.name,course:co.name,code:code(e,s.n),ev:e.num,st:s.n,nq:e.nq})))]));return;
+    }
+    else if(a==="csv"){
+      const safe=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+      const rows=[["Estudiante","Código","Estado","Puntaje","Nota"]];
+      sorted(courseOf(e)).forEach(s=>{const r=e.results[s.n];if(r){const p=score(e,r.ans);rows.push([s.name,code(e,s.n),"Revisada",p,fg(grade(p,e.nq,e.exig))])}else rows.push([s.name,code(e,s.n),"Pendiente","",""])});
+      download("Notas "+(e.title.replace(/[^\p{L}\p{N} _-]/gu,"")||"evaluacion")+".csv","﻿"+rows.map(r=>r.map(safe).join(";")).join("\r\n"));return;
+    }
+  }
+  render();
+});
+document.addEventListener("change",ev=>{
+  const t=ev.target,k=t.dataset.change;if(!k)return;
+  if(k==="restore"){const f=t.files[0];t.value="";if(f)restore(f);return}
+  if(k==="photo"){const f=[...t.files];t.value="";if(f.length&&!V.busy)handlePhotos(f)}
+  else if(k==="exig"){const e=S.evals[V.id],n=Math.round(+t.value);if(n>=1&&n<=99){e.exig=n;saveEval(e)}else{t.value=e.exig;toast("La exigencia debe estar entre 1 y 99.")}}
+  else if(k==="who"){const it=V.queue[+t.dataset.v],e=S.evals[V.id];it.st=+t.value||null;if(it.st&&e.results[it.st])it.note="Este estudiante ya tenía un resultado. Si guardas, se reemplaza.";it.open=true;render()}
+});
+async function restore(file){
+  try{
+    const v=JSON.parse(await file.text()),ok=id=>/^[ce]_[a-z0-9]+$/.test(id);
+    const cs=Object.values(v.courses).filter(c=>ok(c.id)&&Array.isArray(c.students)&&typeof c.name==="string");
+    const es=Object.values(v.evals).filter(e=>ok(e.id)&&[5,10,30].includes(e.nq)&&/^[ABCD-]+$/.test(e.key)&&Number.isInteger(e.num)&&Number.isInteger(e.exig)&&e.results&&(S.courses[e.course]||cs.some(c=>c.id===e.course)));
+    cs.forEach(c=>{S.courses[c.id]=c;saveCourse(c)});es.forEach(e=>{S.evals[e.id]=e;saveEval(e)});
+    toast("Respaldo restaurado");render();
+  }catch(_){toast("Ese archivo no es un respaldo válido.")}
+}
+function addStudents(c,text){
+  text.split("\n").map(s=>s.trim().replace(/\s+/g," ")).filter(Boolean).forEach(name=>{if(c.next<=1023)c.students.push({n:c.next++,name:name.slice(0,60)})});
+}
+document.addEventListener("submit",ev=>{
+  ev.preventDefault();const f=ev.target.dataset.form;
+  if(f==="course"){const c={id:"c_"+rid(),name:$("#cn").value.trim(),students:[],next:1};addStudents(c,$("#cl").value);if(!c.name||!c.students.length)return;S.courses[c.id]=c;saveCourse(c);toast("Curso creado")}
+  else if(f==="add"){const c=S.courses[V.id];addStudents(c,$("#al").value);saveCourse(c)}
+  else if(f==="eval"){
+    const used=new Set(Object.values(S.evals).map(e=>e.num));let num;do{num=1+Math.floor(Math.random()*4000)}while(used.has(num));
+    const nq=+$("#en").value,title=$("#et").value.trim();if(!title)return;
+    const e={id:"e_"+rid(),num,title,course:$("#ec").value,nq,key:"-".repeat(nq),exig:60,results:{},created:Date.now()};
+    S.evals[e.id]=e;saveEval(e);V.view="eval";V.id=e.id;V.tab="pauta";V.queue=[];V.manual=null;scrollTo(0,0);
+  }
+  render();
+});
+boot();
+</script>
+</body>
+</html>
