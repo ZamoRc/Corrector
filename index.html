@@ -312,6 +312,7 @@ function vHome(){
    <label for="et">Nombre</label><input id="et" required maxlength="40" placeholder="Ej.: Control de fracciones">
    <label for="ec">Curso</label><select id="ec">${cs.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
    <label for="en">Cantidad de preguntas</label><select id="en"><option>5</option><option selected>10</option><option>30</option></select>
+   <label for="ew">Ponderación (%)</label><input id="ew" type="number" inputmode="decimal" min="0" max="100" step="any" value="10" required>
    <p><button class="pri">Crear evaluación</button></p></form>`:""}
   <h2>Cursos</h2>${cs.length?`<div class="card"><ul>${cs.map(c=>`<li class="it"><div><b>${esc(c.name)}</b><div class="mut">${c.students.length} estudiantes</div></div><button data-act="openCourse" data-v="${c.id}">Ver lista</button></li>`).join("")}</ul></div>`:""}
   <form class="card" data-form="course"><b>Nuevo curso</b>
@@ -322,10 +323,18 @@ function vHome(){
   <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
   <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>`;
 }
+const peso=e=>{const p=Number(e.peso??10);return p>=0&&p<=100?p:10};
 function partial(c,n){
-  const evs=Object.values(S.evals).filter(e=>e.course===c.id&&keyDone(e));
-  const gs=evs.filter(e=>e.results[n]).map(e=>grade(score(e,e.results[n].ans),e.nq,e.exig));
-  return {done:gs.length,total:evs.length,avg:gs.length?Math.round(gs.reduce((a,b)=>a+b,0)/gs.length*10+1e-9)/10:null};
+  const evs=Object.values(S.evals).filter(e=>e.course===c.id&&keyDone(e)&&peso(e)>0);
+  const done=evs.filter(e=>e.results[n]),w=done.reduce((t,e)=>t+peso(e),0);
+  const sum=done.reduce((t,e)=>t+grade(score(e,e.results[n].ans),e.nq,e.exig)*peso(e),0);
+  return {done:done.length,total:evs.length,avg:w?Math.round(sum/w*10+1e-9)/10:null};
+}
+function weights(c){
+  const evs=Object.values(S.evals).filter(e=>e.course===c.id).sort((a,b)=>a.created-b.created);
+  if(!evs.length)return "";
+  const total=Math.round(evs.reduce((t,e)=>t+peso(e),0)*10)/10;
+  return `<div class="card"><b>Ponderaciones (%)</b><ul>${evs.map(e=>`<li class="it"><div><label for="w_${e.id}" style="margin:0;color:var(--fg)">${esc(e.title)}</label></div><input id="w_${e.id}" type="number" inputmode="decimal" min="0" max="100" step="any" value="${peso(e)}" data-change="peso" data-v="${e.id}" style="width:6em;flex:none"></li>`).join("")}</ul><p class="mut">Suman ${String(total).replace(".",",")} %. El promedio parcial se calcula en proporción sobre lo que cada estudiante ha rendido. Con 0 la prueba no cuenta.</p></div>`;
 }
 function badge(c,n){
   const p=partial(c,n);
@@ -335,6 +344,7 @@ function badge(c,n){
 function vCourse(c){
   return `<button class="link" data-act="home">← Inicio</button><h1>${esc(c.name)}</h1>
   <div class="card">${orderSelect("ord",c.order,'data-change="order"')}<p class="mut">La lista se ordena por apellido. Si algún nombre quedó mal separado, tócale «Editar». El número de la derecha es el promedio parcial: las pruebas pendientes no cuentan.</p></div>
+  ${weights(c)}
   <div class="card"><ul>${sorted(c).map(s=>{
     if(V.edit===s.n){const p=split(c,s);return `<li class="it"><form data-form="edit" style="width:100%"><label for="ea">Apellidos</label><input id="ea" required maxlength="40" value="${esc(p[0])}"><label for="eb">Nombres</label><input id="eb" maxlength="40" value="${esc(p[1])}"><p class="row"><button class="pri">Guardar</button><button type="button" data-act="cancel">Cancelar</button></p></form></li>`}
     return `<li class="it"><div>${esc(disp(c,s))}<div><button class="link" data-act="edit" data-v="${s.n}">Editar</button> · ${del("rmst:"+s.n,"Quitar")}</div></div>${badge(c,s.n)}</li>`}).join("")||"<li class='mut'>Sin estudiantes.</li>"}</ul></div>
@@ -534,6 +544,7 @@ document.addEventListener("click",ev=>{
 document.addEventListener("change",ev=>{
   const t=ev.target,k=t.dataset.change;if(!k)return;
   if(k==="order"){const c=S.courses[V.id];c.order=t.value;saveCourse(c);render();return}
+  if(k==="peso"){const e=S.evals[t.dataset.v],n=Number(t.value);if(t.value!==""&&n>=0&&n<=100){e.peso=n;saveEval(e);render()}else{t.value=peso(e);toast("La ponderación debe estar entre 0 y 100.")}return}
   if(k==="restore"){const f=t.files[0];t.value="";if(f)restore(f);return}
   if(k==="photo"){const f=[...t.files];t.value="";if(f.length&&!V.busy)handlePhotos(f)}
   else if(k==="exig"){const e=S.evals[V.id],n=Math.round(+t.value);if(n>=1&&n<=99){e.exig=n;saveEval(e)}else{t.value=e.exig;toast("La exigencia debe estar entre 1 y 99.")}}
@@ -559,7 +570,7 @@ document.addEventListener("submit",ev=>{
   else if(f==="eval"){
     const used=new Set(Object.values(S.evals).map(e=>e.num));let num;do{num=1+Math.floor(Math.random()*4000)}while(used.has(num));
     const nq=+$("#en").value,title=$("#et").value.trim();if(!title)return;
-    const e={id:"e_"+rid(),num,title,course:$("#ec").value,nq,key:"-".repeat(nq),exig:60,results:{},created:Date.now()};
+    const e={id:"e_"+rid(),num,title,course:$("#ec").value,nq,key:"-".repeat(nq),exig:60,peso:+$("#ew").value,results:{},created:Date.now()};
     S.evals[e.id]=e;saveEval(e);V.view="eval";V.id=e.id;V.tab="pauta";V.queue=[];V.manual=null;scrollTo(0,0);
   }
   render();
