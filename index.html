@@ -62,7 +62,11 @@ li.it:last-child{border:0}li.it>div{min-width:0;overflow-wrap:anywhere}
 .et-presets button{padding:6px 11px;font-size:.86rem}
 .et-input{width:5.5em;text-align:center;padding:7px 8px;font-variant-numeric:tabular-nums}
 .tag.queue{background:rgba(29,95,167,.14);color:var(--acc)}
-.wl-pos{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;border-radius:50%;background:var(--acc);color:var(--accfg);font-size:.82rem;font-weight:700;flex:none;margin-right:8px}
+.wl-pos{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;border-radius:50%;background:var(--acc);color:var(--accfg);font-size:.82rem;font-weight:700;flex:none;margin-right:6px}
+.mon-wl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+@media (max-width:640px){.mon-wl-grid{grid-template-columns:1fr}}
+.mon-wl-card{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.mon-wl-card .mon-btn{padding:5px 8px;font-size:.78rem}
 main.wide{max-width:none;width:100%;box-sizing:border-box}
 .mon-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;align-items:stretch}
 .mon-top .card{margin:0}
@@ -500,7 +504,7 @@ function vHome(){
    <p><button class="pri">Crear curso</button></p></form>
   <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
   <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>
-  <p class="mut" style="text-align:center;margin-top:24px;font-size:.82rem">Versión v8</p>`;
+  <p class="mut" style="text-align:center;margin-top:24px;font-size:.82rem">Versión v9</p>`;
 }
 
 const peso=(e,cid)=>{
@@ -616,48 +620,51 @@ function vMonitor(){
       <button data-act="etReset">Reiniciar</button>
     </div>
   </div>
-  <div class="card">
-    <label for="mc" style="margin-top:0">Curso en evaluación</label>
-    <select id="mc" data-change="mcurso">${cs.map(x=>`<option value="${x.id}" ${x.id===curId?"selected":""}>${esc(x.name)} (${x.students.length} estudiantes)</option>`).join("")}</select>
-    <p class="mut" style="margin-top:8px">Al tocar <b>Preguntó</b> se activa un cronómetro de espera de <b>5 min</b>. Después de la <b>3.ª pregunta</b>, la espera aumenta a <b>8 min</b>.</p>
-    <div class="row sp" style="font-size:.9rem;margin-top:6px">
-      <span>Preguntas: <b>${totalQ}</b> · En pausa: <b>${activeTimers}</b> · En fila: <b>${getWaitlist(c.id).length}</b></span>
-      <button class="link danger" data-act="monReset" data-v="${c.id}" style="padding:0;font-size:.85rem">Reiniciar curso</button>
-    </div>
-  </div>
-  </div>
-  ${(()=>{
-    const wl=getWaitlist(c.id).map(n=>student(c.id,n)).filter(Boolean);
-    if(!wl.length)return "";
-    const shown=wl.slice(0,2);
-    const extra=wl.length-shown.length;
-    return `<div class="card" style="margin-top:10px">
-      <div class="row sp" style="margin-bottom:6px">
-        <b>Lista de espera (${wl.length})</b>
-        <button class="link danger" data-act="wlClear" data-v="${c.id}" style="padding:0;font-size:.85rem">Vaciar fila</button>
+  <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+    <div>
+      <label for="mc" style="margin-top:0">Curso en evaluación</label>
+      <select id="mc" data-change="mcurso">${cs.map(x=>`<option value="${x.id}" ${x.id===curId?"selected":""}>${esc(x.name)} (${x.students.length} estudiantes)</option>`).join("")}</select>
+      <p class="mut" style="margin-top:8px">Al tocar <b>Preguntó</b> se activa un cronómetro de espera de <b>5 min</b>. Después de la <b>3.ª pregunta</b>, la espera aumenta a <b>8 min</b>.</p>
+      <div class="row sp" style="font-size:.9rem;margin-top:6px">
+        <span>Preguntas: <b>${totalQ}</b> · En pausa: <b>${activeTimers}</b> · En fila: <b>${getWaitlist(c.id).length}</b></span>
+        <button class="link danger" data-act="monReset" data-v="${c.id}" style="padding:0;font-size:.85rem">Reiniciar curso</button>
       </div>
-      ${shown.map((s,idx)=>{
-        const k=c.id+":"+s.n;
-        const st=getMonState(c.id,s.n);
-        const rem=st.until>now?st.until-now:0;
-        const cooling=rem>0;
-        return `<div class="mon-item">
-          <div class="row" style="flex-wrap:nowrap;min-width:0">
-            <span class="wl-pos">${idx+1}</span>
-            <div style="min-width:0">
-              <div style="font-weight:600;overflow-wrap:anywhere">${esc(disp(c,s))}</div>
-              <div class="mut">${st.count} ${st.count===1?"pregunta":"preguntas"}${cooling?` · en pausa <span data-mon-key="${k}">${fmtClock(rem)}</span>`:""}</div>
-            </div>
-          </div>
-          <div class="row" style="gap:6px;flex:none">
-            <button class="mon-btn" data-act="wlRemove" data-v="${k}" title="Quitar de la lista">Quitar</button>
-            <button class="mon-btn pri" data-act="monAsk" data-v="${k}" ${cooling?"disabled":""}>Preguntó</button>
-          </div>
-        </div>`;
-      }).join("")}
-      ${extra>0?`<div class="mut" style="padding-top:6px">+${extra} ${extra===1?"estudiante más":"estudiantes más"} en fila</div>`:""}
-    </div>`;
-  })()}
+    </div>
+    ${(()=>{
+      const wl=getWaitlist(c.id).map(n=>student(c.id,n)).filter(Boolean);
+      if(!wl.length)return "";
+      const shown=wl.slice(0,2);
+      const extra=wl.length-shown.length;
+      return `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px">
+        <div class="row sp" style="font-size:.86rem">
+          <b>Lista de espera (${wl.length})${extra>0?` <span class="mut" style="font-weight:400">· +${extra} más</span>`:""}</b>
+          <button class="link danger" data-act="wlClear" data-v="${c.id}" style="padding:0;font-size:.8rem">Vaciar fila</button>
+        </div>
+        <div class="mon-wl-grid">
+          ${shown.map((s,idx)=>{
+            const k=c.id+":"+s.n;
+            const st=getMonState(c.id,s.n);
+            const rem=st.until>now?st.until-now:0;
+            const cooling=rem>0;
+            return `<div class="mon-wl-card">
+              <div class="row" style="flex-wrap:nowrap;min-width:0;gap:6px">
+                <span class="wl-pos">${idx+1}</span>
+                <div style="min-width:0">
+                  <div style="font-weight:600;font-size:.88rem;line-height:1.2;overflow-wrap:anywhere">${esc(disp(c,s))}</div>
+                  <div class="mut" style="font-size:.78rem">${st.count} ${st.count===1?"preg.":"preg."}${cooling?` · <span data-mon-key="${k}">${fmtClock(rem)}</span>`:""}</div>
+                </div>
+              </div>
+              <div class="row" style="gap:5px">
+                <button class="mon-btn" style="flex:1" data-act="wlRemove" data-v="${k}" title="Quitar de la lista">Quitar</button>
+                <button class="mon-btn pri" style="flex:1" data-act="monAsk" data-v="${k}" ${cooling?"disabled":""}>Preguntó</button>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+    })()}
+  </div>
+  </div>
   <div class="card" style="margin-top:10px">
     <div class="row sp" style="margin-bottom:10px"><b>${esc(c.name)}</b><span class="mut">${c.students.length} estudiantes</span></div>
     <div class="mon-grid">
