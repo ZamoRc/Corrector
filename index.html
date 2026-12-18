@@ -500,7 +500,7 @@ function vHome(){
    <p><button class="pri">Crear curso</button></p></form>
   <h2>Respaldo</h2><div class="card"><div class="row">${cs.length?`<button data-act="backup">Descargar respaldo</button>`:""}<label class="btn" style="margin:0;color:var(--fg)">Restaurar respaldo<input type="file" accept=".json,application/json" data-change="restore"></label></div>
   <p class="mut">El respaldo incluye cursos, pautas y resultados. Guárdalo en un lugar privado.</p></div>
-  <p class="mut" style="text-align:center;margin-top:24px;font-size:.82rem">Versión v7</p>`;
+  <p class="mut" style="text-align:center;margin-top:24px;font-size:.82rem">Versión v8</p>`;
 }
 
 const peso=(e,cid)=>{
@@ -629,12 +629,14 @@ function vMonitor(){
   ${(()=>{
     const wl=getWaitlist(c.id).map(n=>student(c.id,n)).filter(Boolean);
     if(!wl.length)return "";
-    return `<div class="card">
+    const shown=wl.slice(0,2);
+    const extra=wl.length-shown.length;
+    return `<div class="card" style="margin-top:10px">
       <div class="row sp" style="margin-bottom:6px">
         <b>Lista de espera (${wl.length})</b>
         <button class="link danger" data-act="wlClear" data-v="${c.id}" style="padding:0;font-size:.85rem">Vaciar fila</button>
       </div>
-      ${wl.map((s,idx)=>{
+      ${shown.map((s,idx)=>{
         const k=c.id+":"+s.n;
         const st=getMonState(c.id,s.n);
         const rem=st.until>now?st.until-now:0;
@@ -653,6 +655,7 @@ function vMonitor(){
           </div>
         </div>`;
       }).join("")}
+      ${extra>0?`<div class="mut" style="padding-top:6px">+${extra} ${extra===1?"estudiante más":"estudiantes más"} en fila</div>`:""}
     </div>`;
   })()}
   <div class="card" style="margin-top:10px">
