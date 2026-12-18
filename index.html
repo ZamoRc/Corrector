@@ -1,15 +1,6 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <!-- Manifest para PWA -->
-<link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#0F2942">
-
-<!-- Ícono para pestaña del navegador (Favicon) -->
-<link rel="icon" type="image/png" href="./icons/icono.png">
-
-<!-- Ícono para pantalla de inicio en iPhone / iPad -->
-<link rel="apple-touch-icon" href="./icons/icono.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-title" content="Corrector">
@@ -29,6 +20,7 @@ button,.btn{font:inherit;font-weight:600;border:1px solid var(--line);background
 button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
 button.link{border:0;background:none;color:var(--acc);padding:4px 0}
 button.danger{color:var(--bad)}
+button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
 input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
 input[type=checkbox]{width:auto;margin:0;accent-color:var(--acc)}
@@ -52,9 +44,25 @@ li.it:last-child{border:0}li.it>div{min-width:0;overflow-wrap:anywhere}
 .q input.pts{width:4.4em;padding:5px 6px;text-align:center;margin-left:auto;font-variant-numeric:tabular-nums}
 .tag{font-size:.8rem;font-weight:700;padding:2px 8px;border-radius:20px;white-space:nowrap}
 .tag.pend{background:var(--warnbg);color:var(--warn)}
+.tag.ok{background:rgba(25,122,75,.14);color:var(--ok)}
+.tag.wait{background:rgba(179,50,43,.14);color:var(--bad);font-variant-numeric:tabular-nums}
 .g{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
 .g.r{color:var(--bad)}.g.a{color:var(--acc)}
 .note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;margin:8px 0;font-size:.92rem}
+.mon-item{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.mon-item:last-child{border:0}
+.mon-item.cooling{opacity:.85}
+.mon-btn{padding:7px 12px;font-size:.88rem;white-space:nowrap}
+.mon-cd{font-variant-numeric:tabular-nums;font-weight:700;color:var(--bad);font-size:1rem}
+.eval-timer{text-align:center;padding:16px 12px}
+.eval-timer-clock{font-size:2.9rem;font-weight:800;line-height:1.1;letter-spacing:.03em;font-variant-numeric:tabular-nums;color:var(--acc);margin:4px 0 12px}
+.eval-timer-clock.warn{color:var(--warn)}
+.eval-timer-clock.done{color:var(--bad)}
+.et-presets{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:8px 0 12px}
+.et-presets button{padding:6px 11px;font-size:.86rem}
+.et-input{width:5.5em;text-align:center;padding:7px 8px;font-variant-numeric:tabular-nums}
+.tag.queue{background:rgba(29,95,167,.14);color:var(--acc)}
+.wl-pos{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;border-radius:50%;background:var(--acc);color:var(--accfg);font-size:.82rem;font-weight:700;flex:none;margin-right:8px}
 canvas{max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;flex:1}
 .bar i{display:block;height:100%;background:var(--acc)}
@@ -278,7 +286,6 @@ function normEval(e){
     if(e.courses.length)e.pesos[e.courses[0]]=Number(e.peso??10);
   }
   e.results=e.results||{};
-  /* Migra resultados antiguos con clave numérica "3" a clave compuesta "c_xxx:3" */
   if(e.courses.length){
     const c0=e.courses[0];
     Object.keys(e.results).forEach(k=>{
@@ -326,8 +333,8 @@ async function boot(){
   render();
 }
 
-/* ---------- Interfaz y helpers multi-curso ---------- */
-const V={view:"home",id:null,tab:"pauta",queue:[],busy:"",confirm:null,manual:null,edit:null,filterCourse:"all"};
+/* ---------- Interfaz y helpers multi-curso / Modo evaluación ---------- */
+const V={view:"home",id:null,tab:"pauta",queue:[],busy:"",confirm:null,manual:null,edit:null,filterCourse:"all",mon:{},monCourse:null,waitlist:{},evalTimer:{min:60,rem:60*60*1000,until:0,running:false}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const rid=()=>Math.random().toString(36).slice(2,9);
@@ -338,11 +345,76 @@ const evalHasCourse=(ev,cid)=>(ev.courses||[]).includes(cid);
 const rkey=(cid,n)=>cid+":"+n;
 const getRes=(ev,cid,n)=>ev.results[rkey(cid,n)];
 
+/* Cronómetro en vivo para el Modo Evaluación */
+let monTick=null;
+function getMonState(cid,n){
+  const k=cid+":"+n;
+  if(!V.mon[k])V.mon[k]={count:0,until:0};
+  return V.mon[k];
+}
+function getWaitlist(cid){
+  if(!Array.isArray(V.waitlist[cid]))V.waitlist[cid]=[];
+  return V.waitlist[cid];
+}
+function fmtClock(ms){
+  const totalSec=Math.max(0,Math.ceil(ms/1000));
+  const m=Math.floor(totalSec/60),s=totalSec%60;
+  return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+}
+function fmtEvalClock(ms){
+  const totalSec=Math.max(0,Math.ceil(ms/1000));
+  const h=Math.floor(totalSec/3600),m=Math.floor((totalSec%3600)/60),s=totalSec%60;
+  if(h>0)return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+  return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+}
+function updateMonTimers(){
+  if(V.view!=="monitor"){
+    if(monTick){clearInterval(monTick);monTick=null}
+    return;
+  }
+  const now=Date.now();
+  let anyActive=false;
+  const et=V.evalTimer;
+  if(et&&et.running){
+    const rem=et.until-now;
+    const el=document.getElementById("evalTimerClock");
+    if(rem<=0){
+      et.rem=0;et.until=0;et.running=false;
+      toast("¡Tiempo de la evaluación finalizado!");
+      render();
+      return;
+    }
+    anyActive=true;
+    if(el){
+      el.textContent=fmtEvalClock(rem);
+      el.classList.toggle("warn",rem<=5*60*1000);
+      el.classList.remove("done");
+    }
+  }
+  document.querySelectorAll("[data-mon-key]").forEach(el=>{
+    const k=el.dataset.monKey;
+    const st=V.mon[k];
+    if(!st||st.until<=now){
+      if(st&&st.until>0){
+        /* El cronómetro acaba de terminar: re-renderizamos para habilitar el botón */
+        st.until=0;
+        render();
+      }
+      return;
+    }
+    anyActive=true;
+    el.textContent=fmtClock(st.until-now);
+  });
+  if(!anyActive&&monTick){clearInterval(monTick);monTick=null}
+}
+function ensureMonTimer(){
+  if(!monTick)monTick=setInterval(updateMonTimers,500);
+}
+
 /* Genera un código único de 10 bits (1..1023) por estudiante dentro de la evaluación */
 function encodeSt(ev,cid,n){
   const idx=ev.courses.indexOf(cid);
   if(idx<=0)return n;
-  /* Usa offset por índice de curso para evitar colisiones entre cursos de una misma prueba */
   return ((idx*250)+n)%1023||1023;
 }
 function decodeSt(ev,stVal){
@@ -375,25 +447,24 @@ const student=(cid,n)=>S.courses[cid]?S.courses[cid].students.find(s=>s.n===n):n
 const keyDone=ev=>ev.key.length===ev.nq&&!ev.key.includes("-");
 const del=(what,label)=>V.confirm===what?`<button class="danger" data-act="${what}">Sí, borrar</button> <button data-act="cancel">No</button>`:`<button class="link danger" data-act="ask" data-v="${what}">${label}</button>`;
 
-function allEvalStudents(e){
-  const out=[];
-  coursesOf(e).forEach(c=>{
-    sorted(c).forEach(s=>out.push({c,s}));
-  });
-  return out;
-}
-
 function render(){
   const el=$("#app");
   if(V.view==="course"&&S.courses[V.id])el.innerHTML=vCourse(S.courses[V.id]);
   else if(V.view==="eval"&&S.evals[V.id])el.innerHTML=vEval(S.evals[V.id]);
+  else if(V.view==="monitor")el.innerHTML=vMonitor();
   else el.innerHTML=vHome();
   if(V.view==="eval"&&V.tab==="corregir")V.queue.forEach((it,i)=>{const h=document.getElementById("img"+i);if(h&&it.canvas)h.appendChild(it.canvas)});
+  if(V.view==="monitor"){
+    const now=Date.now();
+    const hasActive=V.evalTimer.running||Object.values(V.mon).some(st=>st.until>now);
+    if(hasActive)ensureMonTimer();
+  }else if(monTick){clearInterval(monTick);monTick=null}
 }
 
 function vHome(){
   const cs=Object.values(S.courses),es=Object.values(S.evals).sort((a,b)=>b.created-a.created);
   return `<h1>Corrector de pruebas</h1><p class="mut">${esc(where)}</p>
+  ${cs.length?`<div class="card"><div class="row sp"><div><b>Modo evaluación</b><div class="mut">Monitorea preguntas con cronómetro (5 min / 8 min tras la 3.ª) en cualquier curso.</div></div><button class="pri" data-act="openMonitor">Abrir</button></div></div>`:""}
   <h2>Evaluaciones</h2><div class="card">${es.length?`<ul>${es.map(e=>{
     const ecs=coursesOf(e),cNames=ecs.map(c=>c.name).join(", ")||"Sin curso";
     const totalSt=ecs.reduce((t,c)=>t+c.students.length,0);
@@ -423,7 +494,6 @@ const peso=(e,cid)=>{
   if(e.pesos&&e.pesos[cid]!=null){const p=Number(e.pesos[cid]);return p>=0&&p<=100?p:10}
   const p=Number(e.peso??10);return p>=0&&p<=100?p:10;
 };
-/* espacio libre (%) en un curso, sin contar la evaluación indicada */
 const libre=(cid,except)=>Math.max(0,Math.round((100-Object.values(S.evals).filter(e=>evalHasCourse(e,cid)&&e.id!==except).reduce((t,e)=>t+peso(e,cid),0))*100)/100);
 const pct=n=>String(n).replace(".",",")+" %";
 
@@ -495,6 +565,110 @@ function filteredCourses(e){
   const ecs=coursesOf(e);
   if(ecs.length<=1||V.filterCourse==="all"||!ecs.some(c=>c.id===V.filterCourse))return ecs;
   return ecs.filter(c=>c.id===V.filterCourse);
+}
+
+/* ---------- Modo evaluación (Monitoreo de preguntas con cronómetro) ---------- */
+function vMonitor(){
+  const cs=Object.values(S.courses);
+  if(!cs.length)return `<button class="link" data-act="home">← Inicio</button><h1>Modo evaluación</h1><div class="card"><p class="mut">Primero crea un curso con su lista de estudiantes.</p></div>`;
+  const curId=V.monCourse&&S.courses[V.monCourse]?V.monCourse:cs[0].id;
+  const c=S.courses[curId];
+  const now=Date.now();
+  let totalQ=0, activeTimers=0;
+  sorted(c).forEach(s=>{
+    const st=getMonState(c.id,s.n);
+    totalQ+=st.count;
+    if(st.until>now)activeTimers++;
+  });
+  const et=V.evalTimer;
+  const etRem=et.running?Math.max(0,et.until-now):et.rem;
+  const etClass=etRem===0?"done":(etRem<=5*60*1000&&et.min>5?"warn":"");
+  return `<button class="link" data-act="home">← Inicio</button>
+  <h1>Modo evaluación</h1>
+  <div class="card eval-timer">
+    <div class="mut" style="font-weight:600;text-transform:uppercase;letter-spacing:.05em;font-size:.78rem">Tiempo restante de la evaluación</div>
+    <div id="evalTimerClock" class="eval-timer-clock ${etClass}">${fmtEvalClock(etRem)}</div>
+    <div class="row" style="justify-content:center;gap:8px;margin-bottom:8px">
+      <label for="etMin" style="margin:0">Duración (min):</label>
+      <input id="etMin" class="et-input" type="number" inputmode="numeric" min="1" max="300" value="${et.min}" data-change="etMin" ${et.running?"disabled":""}>
+    </div>
+    <div class="et-presets">
+      ${[30,45,60,90].map(m=>`<button type="button" data-act="etPreset" data-v="${m}" ${et.running?"disabled":""}>${m} min</button>`).join("")}
+    </div>
+    <div class="row" style="justify-content:center;gap:8px">
+      ${et.running
+        ? `<button class="pri" data-act="etPause">Pausar</button>`
+        : `<button class="pri" data-act="etStart" ${etRem<=0?"disabled":""}>${etRem<et.min*60*1000&&etRem>0?"Reanudar":"Iniciar"}</button>`}
+      <button data-act="etReset">Reiniciar</button>
+    </div>
+  </div>
+  <div class="card">
+    <label for="mc" style="margin-top:0">Curso en evaluación</label>
+    <select id="mc" data-change="mcurso">${cs.map(x=>`<option value="${x.id}" ${x.id===curId?"selected":""}>${esc(x.name)} (${x.students.length} estudiantes)</option>`).join("")}</select>
+    <p class="mut" style="margin-top:8px">Al tocar <b>Preguntó</b> se activa un cronómetro de espera de <b>5 min</b>. Después de la <b>3.ª pregunta</b>, la espera aumenta a <b>8 min</b>.</p>
+    <div class="row sp" style="font-size:.9rem;margin-top:6px">
+      <span>Preguntas: <b>${totalQ}</b> · En pausa: <b>${activeTimers}</b> · En fila: <b>${getWaitlist(c.id).length}</b></span>
+      <button class="link danger" data-act="monReset" data-v="${c.id}" style="padding:0;font-size:.85rem">Reiniciar curso</button>
+    </div>
+  </div>
+  ${(()=>{
+    const wl=getWaitlist(c.id).map(n=>student(c.id,n)).filter(Boolean);
+    if(!wl.length)return "";
+    return `<div class="card">
+      <div class="row sp" style="margin-bottom:6px">
+        <b>Lista de espera (${wl.length})</b>
+        <button class="link danger" data-act="wlClear" data-v="${c.id}" style="padding:0;font-size:.85rem">Vaciar fila</button>
+      </div>
+      ${wl.map((s,idx)=>{
+        const k=c.id+":"+s.n;
+        const st=getMonState(c.id,s.n);
+        const rem=st.until>now?st.until-now:0;
+        const cooling=rem>0;
+        return `<div class="mon-item">
+          <div class="row" style="flex-wrap:nowrap;min-width:0">
+            <span class="wl-pos">${idx+1}</span>
+            <div style="min-width:0">
+              <div style="font-weight:600;overflow-wrap:anywhere">${esc(disp(c,s))}</div>
+              <div class="mut">${st.count} ${st.count===1?"pregunta":"preguntas"}${cooling?` · en pausa <span data-mon-key="${k}">${fmtClock(rem)}</span>`:""}</div>
+            </div>
+          </div>
+          <div class="row" style="gap:6px;flex:none">
+            <button class="mon-btn" data-act="wlRemove" data-v="${k}" title="Quitar de la lista">Quitar</button>
+            <button class="mon-btn pri" data-act="monAsk" data-v="${k}" ${cooling?"disabled":""}>Preguntó</button>
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  })()}
+  <div class="card">
+    <div class="row sp" style="margin-bottom:6px"><b>${esc(c.name)}</b><span class="mut">${c.students.length} estudiantes</span></div>
+    ${sorted(c).map(s=>{
+      const st=getMonState(c.id,s.n);
+      const k=c.id+":"+s.n;
+      const rem=st.until>now?st.until-now:0;
+      const cooling=rem>0;
+      const nextMin=st.count>=3?8:5;
+      const wlPos=getWaitlist(c.id).indexOf(s.n);
+      const inWl=wlPos>=0;
+      return `<div class="mon-item ${cooling?"cooling":""}">
+        <div>
+          <div style="font-weight:600">${esc(disp(c,s))}</div>
+          <div class="row" style="gap:6px;margin-top:2px">
+            <span class="mut">${st.count} ${st.count===1?"pregunta":"preguntas"}</span>
+            ${cooling?`<span class="tag wait">Espera <span data-mon-key="${k}">${fmtClock(rem)}</span></span>`:`<span class="tag ok">Disponible (${nextMin} min)</span>`}
+            ${inWl?`<span class="tag queue">En fila #${wlPos+1}</span>`:""}
+          </div>
+        </div>
+        <div class="row" style="gap:6px;flex:none">
+          ${cooling?`<button class="mon-btn" data-act="monClear" data-v="${k}" title="Quitar espera">Liberar</button>`:""}
+          ${inWl
+            ? `<button class="mon-btn" data-act="wlRemove" data-v="${k}" title="Quitar de la fila">Quitar fila</button>`
+            : `<button class="mon-btn" data-act="wlAdd" data-v="${k}" title="Agregar a lista de espera">+ Fila</button>`}
+          <button class="mon-btn ${cooling?"":"pri"}" data-act="monAsk" data-v="${k}" ${cooling?"disabled":""}>Preguntó</button>
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
 }
 
 function vSheets(e){
@@ -614,7 +788,6 @@ function makeXLSX(e){
     sheets.push({name:sName,xml:sheetXML(rows,[5,24,22,10,11,...qs.map(()=>5),9,7],[3,3]),co,list,done,last});
   });
 
-  /* Hoja consolidada de logro por ítem */
   const allDone=sheets.flatMap(sh=>sh.done.map(s=>({co:sh.co,s})));
   const items=[["Pregunta","Correcta","Puntaje","A","B","C","D","En blanco","Doble marca","% de logro"].map(x=>[x,1])];
   qs.forEach(q=>{
@@ -695,9 +868,74 @@ document.addEventListener("click",ev=>{
     if(a==="backup"){download("Respaldo corrector.json",JSON.stringify(S));return}
     else if(a==="home"){V.view="home";V.queue=[];V.manual=null}
     else if(a==="openCourse"){V.view="course";V.id=v;scrollTo(0,0)}
+    else if(a==="openMonitor"){V.view="monitor";if(!V.monCourse||!S.courses[V.monCourse]){const first=Object.keys(S.courses)[0];V.monCourse=first||null}scrollTo(0,0)}
     else if(a==="openEval"){V.view="eval";V.id=v;V.tab=keyDone(S.evals[v])?"corregir":"pauta";V.queue=[];V.manual=null;V.filterCourse="all";scrollTo(0,0)}
     else if(a==="tab"){V.tab=v;V.manual=null}
     else if(a==="key"){e.key=setAns(e.key,+b.dataset.q,v);saveEval(e)}
+    else if(a==="monAsk"){
+      const [cid,stStr]=v.split(":"),stN=+stStr,st=getMonState(cid,stN);
+      const wl=getWaitlist(cid),idx=wl.indexOf(stN);
+      if(idx>=0)wl.splice(idx,1);
+      st.count+=1;
+      /* 5 min hasta la 3.ª pregunta; desde la 4.ª (después de la tercera) sube a 8 min */
+      const waitMin=st.count>3?8:5;
+      st.until=Date.now()+waitMin*60*1000;
+      ensureMonTimer();
+      toast(`Pregunta #${st.count} registrada · espera de ${waitMin} min`);
+    }
+    else if(a==="wlAdd"){
+      const [cid,stStr]=v.split(":"),stN=+stStr,wl=getWaitlist(cid);
+      if(!wl.includes(stN)){
+        wl.push(stN);
+        toast(`Agregado a la fila en el puesto #${wl.length}`);
+      }
+    }
+    else if(a==="wlRemove"){
+      const [cid,stStr]=v.split(":"),stN=+stStr,wl=getWaitlist(cid),idx=wl.indexOf(stN);
+      if(idx>=0)wl.splice(idx,1);
+    }
+    else if(a==="wlClear"){
+      V.waitlist[v]=[];
+      toast("Lista de espera vaciada");
+    }
+    else if(a==="monClear"){
+      const [cid,stStr]=v.split(":"),st=getMonState(cid,+stStr);
+      st.until=0;
+    }
+    else if(a==="monReset"){
+      const prefix=v+":";
+      Object.keys(V.mon).forEach(k=>{if(k.startsWith(prefix))delete V.mon[k]});
+      V.waitlist[v]=[];
+      toast("Contadores y fila del curso reiniciados");
+    }
+    else if(a==="etPreset"){
+      const m=Number(v);
+      V.evalTimer.min=m;
+      V.evalTimer.rem=m*60*1000;
+      V.evalTimer.until=0;
+      V.evalTimer.running=false;
+    }
+    else if(a==="etStart"){
+      const et=V.evalTimer;
+      if(et.rem<=0)et.rem=et.min*60*1000;
+      et.until=Date.now()+et.rem;
+      et.running=true;
+      ensureMonTimer();
+    }
+    else if(a==="etPause"){
+      const et=V.evalTimer;
+      if(et.running){
+        et.rem=Math.max(0,et.until-Date.now());
+        et.until=0;
+        et.running=false;
+      }
+    }
+    else if(a==="etReset"){
+      const et=V.evalTimer;
+      et.running=false;
+      et.until=0;
+      et.rem=et.min*60*1000;
+    }
     else if(a.startsWith("fix")){const it=V.queue[+a.slice(3)];it.ans=setAns(it.ans,+b.dataset.q,v);if(it.saved&&it.st&&it.cid)saveResult(e,it.cid,it.st,it.ans)}
     else if(a==="toggle"){const it=V.queue[+v];it.open=!it.open}
     else if(a==="drop"){V.queue.splice(+v,1)}
@@ -746,6 +984,13 @@ document.addEventListener("change",ev=>{
   const t=ev.target,k=t.dataset.change;if(!k)return;
   if(k==="order"){const c=S.courses[V.id];c.order=t.value;saveCourse(c);render();return}
   if(k==="fcurso"){V.filterCourse=t.value;render();return}
+  if(k==="mcurso"){V.monCourse=t.value;render();return}
+  if(k==="etMin"){
+    const m=Math.max(1,Math.min(300,Math.round(Number(t.value)||60)));
+    V.evalTimer.min=m;
+    if(!V.evalTimer.running){V.evalTimer.rem=m*60*1000;V.evalTimer.until=0}
+    render();return;
+  }
   if(k==="qpts"){
     const e=S.evals[V.id],q=+t.dataset.q,val=Number(t.value);
     if(t.value!==""&&val>=0&&val<=100){
